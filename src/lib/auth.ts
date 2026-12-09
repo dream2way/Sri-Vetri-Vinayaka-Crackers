@@ -1,0 +1,152 @@
+import crypto from "node:crypto";
+import { cookies, headers } from "next/headers";
+
+const COOKIE_NAME = "svv_session";
+const SECRET =
+  process.env.AUTH_SECRET || "svv-crackers-sivakasi-2026-hmac-secret-key";
+
+export interface SessionPayload {
+  userId: string;
+  email: string;
+  name: string;
+  role: "CUSTOMER" | "ADMIN";
+  exp: number;
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${hash}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const [salt, expectedHex] = stored.split(":");
+  if (!salt || !expectedHex) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const expected = Buffer.from(expectedHex, "hex");
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+function sign(payloadB64: string): string {
+  return crypto.createHmac("sha256", SECRET).update(payloadB64).digest("base64url");
+}
+
+export function createSessionToken(
+  user: Omit<SessionPayload, "exp">,
+  ttlSeconds = 60 * 60 * 24 * 7
+): string {
+  const payload: SessionPayload = {
+    ...user,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const b64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  return `${b64}.${sign(b64)}`;
+}
+
+export function verifySessionToken(token: string | undefined): SessionPayload | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [b64, sig] = parts;
+  const expectedSig = sign(b64);
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(b64, "base64url").toString("utf8")) as SessionPayload;
+    if (parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function getSessionUser(): Promise<SessionPayload | null> {
+  const cookieStore = await cookies();
+  const raw = cookieStore.get(COOKIE_NAME)?.value;
+  return verifySessionToken(raw);
+}
+
+export async function setSessionCookie(user: Omit<SessionPayload, "exp">) {
+  const token = createSessionToken(user);
+  const cookieStore = await cookies();
+  const hdrs = await headers();
+  const isHttps = hdrs.get("x-forwarded-proto") === "https";
+  cookieStore.set(COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 7,
+    secure: isHttps,
+  });
+}
+
+export async function clearSessionCookie() {
+  const cookieStore = await cookies();
+  cookieStore.delete(COOKIE_NAME);
+}
+
+const ORDER_ACCESS_COOKIE = "svv_order_access";
+
+export async function grantOrderAccessCookie(orderId: string) {
+  const cookieStore = await cookies();
+  const hdrs = await headers();
+  const isHttps = hdrs.get("x-forwarded-proto") === "https";
+  let existingIds: string[] = [];
+  const raw = cookieStore.get(ORDER_ACCESS_COOKIE)?.value;
+  if (raw) {
+    const parts = raw.split(".");
+    if (parts.length === 2) {
+      const [b64, sig] = parts;
+      const expected = sign(b64);
+      if (sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+        try {
+          const parsed = JSON.parse(Buffer.from(b64, "base64url").toString("utf8")) as { ids?: string[]; exp?: number };
+          if (parsed.exp && parsed.exp >= Math.floor(Date.now() / 1000) && Array.isArray(parsed.ids)) {
+            existingIds = parsed.ids;
+          }
+        } catch {
+          existingIds = [];
+        }
+      }
+    }
+  }
+  const nextIds = Array.from(new Set([orderId, ...existingIds])).slice(0, 10);
+  const payload = { ids: nextIds, exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 };
+  const b64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  cookieStore.set(ORDER_ACCESS_COOKIE, `${b64}.${sign(b64)}`, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24,
+    secure: isHttps,
+  });
+}
+
+export async function hasOrderAccessCookie(orderId: string): Promise<boolean> {
+  const cookieStore = await cookies();
+  const raw = cookieStore.get(ORDER_ACCESS_COOKIE)?.value;
+  if (!raw) return false;
+  const parts = raw.split(".");
+  if (parts.length !== 2) return false;
+  const [b64, sig] = parts;
+  const expected = sign(b64);
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(b64, "base64url").toString("utf8")) as { ids?: string[]; exp?: number };
+    if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) return false;
+    return Array.isArray(parsed.ids) && parsed.ids.includes(orderId);
+  } catch {
+    return false;
+  }
+}
+
+export async function canAccessOrder(order: { id: string; userId: string | null }): Promise<boolean> {
+  const session = await getSessionUser();
+  if (session?.role === "ADMIN") return true;
+  if (session?.role === "CUSTOMER" && order.userId === session.userId) return true;
+  return hasOrderAccessCookie(order.id);
+}

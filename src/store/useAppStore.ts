@@ -1,0 +1,734 @@
+"use client";
+
+import { create } from "zustand";
+import { persist, createJSONStorage } from "zustand/middleware";
+import {
+  PRODUCTS,
+  CATEGORIES,
+  SHOWROOM,
+  INITIAL_ORDERS,
+  INITIAL_ENQUIRIES,
+  INITIAL_CUSTOMERS,
+  INITIAL_COUPONS,
+  type Product,
+  type ProductReview,
+  type Category,
+  type OrderRecord,
+  type EnquiryRecord,
+  type CustomerRecord,
+  type CouponRecord,
+} from "@/data/store";
+
+export interface SavedEnquiryList {
+  id: string;
+  name: string;
+  date: string;
+  productIds: string[];
+}
+
+export interface CustomerAddress {
+  id: string;
+  label: string;
+  name: string;
+  line: string;
+  city: string;
+  pincode: string;
+  phone: string;
+  isDefault: boolean;
+}
+
+export interface CustomerProfile {
+  name: string;
+  email: string;
+  phone: string;
+  city: string;
+  whatsappConsent: boolean;
+  offerAlerts: boolean;
+}
+
+export interface AdminActivityItem {
+  id: string;
+  title: string;
+  by: string;
+  time: string;
+  dotColor: string;
+}
+
+export interface ShowroomConfig {
+  brandName: string;
+  shortName: string;
+  address: string;
+  phone: string;
+  whatsappNumber: string;
+  email: string;
+  hours: string;
+  gstin: string;
+  pesoLicense: string;
+  specialOfferEnabled: boolean;
+  specialOfferBadge: string;
+  specialOfferTitle: string;
+  specialOfferSubtitle: string;
+  specialOfferImageUrl: string;
+  specialOfferCtaText: string;
+  specialOfferCtaLink: string;
+}
+
+export interface BootstrapPayload {
+  session: {
+    userId: string;
+    email: string;
+    name: string;
+    role: "CUSTOMER" | "ADMIN";
+  } | null;
+  showroom?: ShowroomConfig & { whatsappClicks?: number };
+  categories?: Category[];
+  products?: Product[];
+  coupons?: CouponRecord[];
+  orders?: OrderRecord[];
+  enquiries?: EnquiryRecord[];
+  customers?: CustomerRecord[];
+  adminActivity?: AdminActivityItem[];
+  customerProfile?: CustomerProfile | null;
+  addresses?: CustomerAddress[];
+  savedLists?: SavedEnquiryList[];
+}
+
+export interface MutationResult {
+  ok: boolean;
+  error?: string;
+}
+
+export interface AppStoreState {
+  bootstrapped: boolean;
+  products: Product[];
+  categories: Category[];
+  showroom: ShowroomConfig;
+  cartItems: { productId: string; quantity: number }[];
+  enquiryIds: string[];
+  wishlistIds: string[];
+  savedLists: SavedEnquiryList[];
+  orders: OrderRecord[];
+  enquiries: EnquiryRecord[];
+  customers: CustomerRecord[];
+  coupons: CouponRecord[];
+  adminActivity: AdminActivityItem[];
+  whatsappClicks: number;
+
+  customerLoggedIn: boolean;
+  customerProfile: CustomerProfile;
+  addresses: CustomerAddress[];
+
+  adminLoggedIn: boolean;
+  adminEmail: string;
+
+  cartOpen: boolean;
+  searchOpen: boolean;
+  appliedCoupon: string | null;
+  pincode: string;
+  toastMessage: string | null;
+
+  refreshBootstrap: () => Promise<void>;
+  applyBootstrap: (data: BootstrapPayload) => void;
+
+  setCartOpen: (open: boolean) => void;
+  setSearchOpen: (open: boolean) => void;
+  setPincode: (pincode: string) => void;
+  showToast: (msg: string) => void;
+  trackWhatsappClick: () => void;
+
+  addToCart: (productId: string, qty?: number) => void;
+  updateCartQty: (productId: string, qty: number) => void;
+  removeFromCart: (productId: string) => void;
+  clearCart: () => void;
+  toggleEnquiryItem: (productId: string) => void;
+  addToEnquiry: (productId: string) => void;
+  removeFromEnquiry: (productId: string) => void;
+  clearEnquiry: () => void;
+  saveCurrentEnquiryAsList: (name: string) => void;
+  loadSavedListToEnquiry: (listId: string) => void;
+  toggleWishlist: (productId: string) => void;
+  applyCoupon: (code: string, subtotal: number) => { ok: boolean; message: string };
+  removeCoupon: () => void;
+  convertCartToEnquiry: () => void;
+
+  addOrder: (order: OrderRecord) => void;
+  updateOrderStatus: (
+    id: string,
+    status: OrderRecord["status"],
+    tracking?: string
+  ) => Promise<MutationResult>;
+  addProductReview: (productId: string, review: Omit<ProductReview, "id" | "date">) => void;
+
+  addEnquiry: (enquiry: EnquiryRecord) => void;
+  updateEnquiryStatus: (
+    id: string,
+    status: EnquiryRecord["status"],
+    staffNote?: string
+  ) => Promise<MutationResult>;
+
+  saveProduct: (product: Product) => Promise<MutationResult>;
+  deleteProduct: (id: string) => Promise<MutationResult>;
+  saveCategory: (category: Partial<Category> & { name: string }) => Promise<MutationResult>;
+  deleteCategory: (slug: string) => Promise<MutationResult>;
+  addCoupon: (coupon: CouponRecord) => Promise<MutationResult>;
+  toggleCouponStatus: (code: string) => Promise<MutationResult>;
+  deleteCoupon: (code: string) => Promise<MutationResult>;
+  updateShowroom: (patch: Partial<ShowroomConfig>) => Promise<MutationResult>;
+
+  logoutCustomer: () => Promise<void>;
+  updateCustomerProfile: (patch: Partial<CustomerProfile>) => void;
+  addAddress: (address: Omit<CustomerAddress, "id">) => void;
+  removeAddress: (id: string) => void;
+  setDefaultAddress: (id: string) => void;
+  logoutAdmin: () => Promise<void>;
+}
+
+async function apiJson<T = Record<string, unknown>>(
+  url: string,
+  method: string,
+  body?: unknown
+): Promise<{ ok: boolean; status: number; data?: T; error?: string }> {
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: data.error || `Request failed (${res.status})` };
+    }
+    return { ok: true, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, error: "Network error" };
+  }
+}
+
+export const useAppStore = create<AppStoreState>()(
+  persist(
+    (set, get) => ({
+      bootstrapped: false,
+      products: PRODUCTS,
+      categories: CATEGORIES,
+      showroom: SHOWROOM,
+      cartItems: [
+        { productId: "prod-1", quantity: 2 },
+        { productId: "prod-5", quantity: 1 },
+      ],
+      enquiryIds: ["prod-1", "prod-2", "prod-5"],
+      wishlistIds: ["prod-2", "prod-9"],
+      savedLists: [],
+      orders: INITIAL_ORDERS,
+      enquiries: INITIAL_ENQUIRIES,
+      customers: INITIAL_CUSTOMERS,
+      coupons: INITIAL_COUPONS,
+      adminActivity: [],
+      whatsappClicks: 1245,
+
+      customerLoggedIn: false,
+      customerProfile: {
+        name: "Karthik Subramanian",
+        email: "karthik@example.com",
+        phone: "+91 98765 43210",
+        city: "Madurai",
+        whatsappConsent: true,
+        offerAlerts: true,
+      },
+      addresses: [],
+
+      adminLoggedIn: false,
+      adminEmail: "",
+
+      cartOpen: false,
+      searchOpen: false,
+      appliedCoupon: null,
+      pincode: "625001",
+      toastMessage: null,
+
+      refreshBootstrap: async () => {
+        try {
+          const res = await fetch("/api/bootstrap", { cache: "no-store" });
+          if (!res.ok) {
+            set({ bootstrapped: true });
+            return;
+          }
+          const data = (await res.json()) as BootstrapPayload;
+          get().applyBootstrap(data);
+        } catch {
+          set({ bootstrapped: true });
+        }
+      },
+
+      applyBootstrap: (data) => {
+        set((s) => ({
+          bootstrapped: true,
+          products: data.products ?? s.products,
+          categories: data.categories ?? s.categories,
+          coupons: data.coupons ?? s.coupons,
+          showroom: data.showroom
+            ? {
+                brandName: data.showroom.brandName,
+                shortName: data.showroom.shortName,
+                address: data.showroom.address,
+                phone: data.showroom.phone,
+                whatsappNumber: data.showroom.whatsappNumber,
+                email: data.showroom.email,
+                hours: data.showroom.hours,
+                gstin: data.showroom.gstin,
+                pesoLicense: data.showroom.pesoLicense,
+                specialOfferEnabled: Boolean(data.showroom.specialOfferEnabled),
+                specialOfferBadge: data.showroom.specialOfferBadge || "Limited Festive Offer",
+                specialOfferTitle: data.showroom.specialOfferTitle || "Diwali Mega Combo Offer",
+                specialOfferSubtitle:
+                  data.showroom.specialOfferSubtitle ||
+                  "Save up to 40% on Sivakasi Family Gift Boxes & Sparkler Combos.",
+                specialOfferImageUrl: data.showroom.specialOfferImageUrl || "",
+                specialOfferCtaText: data.showroom.specialOfferCtaText || "Shop Offer Now",
+                specialOfferCtaLink: data.showroom.specialOfferCtaLink || "/shop",
+              }
+            : s.showroom,
+          whatsappClicks: data.showroom?.whatsappClicks ?? s.whatsappClicks,
+          customerLoggedIn: data.session?.role === "CUSTOMER",
+          adminLoggedIn: data.session?.role === "ADMIN",
+          adminEmail: data.session?.role === "ADMIN" ? data.session.email : "",
+          customerProfile: data.customerProfile ?? s.customerProfile,
+          addresses: data.addresses ?? s.addresses,
+          savedLists: data.savedLists ?? s.savedLists,
+          orders: data.session ? data.orders ?? [] : s.orders,
+          enquiries: data.session ? data.enquiries ?? [] : s.enquiries,
+          customers: data.session?.role === "ADMIN" ? data.customers ?? [] : s.customers,
+          adminActivity:
+            data.session?.role === "ADMIN" ? data.adminActivity ?? [] : s.adminActivity,
+        }));
+      },
+
+      setCartOpen: (open) => set({ cartOpen: open }),
+      setSearchOpen: (open) => set({ searchOpen: open }),
+      setPincode: (pincode) => set({ pincode }),
+      showToast: (msg) => {
+        set({ toastMessage: msg });
+        setTimeout(() => {
+          if (get().toastMessage === msg) {
+            set({ toastMessage: null });
+          }
+        }, 3000);
+      },
+      trackWhatsappClick: () => {
+        set((s) => ({ whatsappClicks: s.whatsappClicks + 1 }));
+        void apiJson("/api/settings", "POST");
+      },
+
+      addToCart: (productId, qty = 1) => {
+        const product = get().products.find((p) => p.id === productId);
+        if (!product || product.stock <= 0) {
+          get().showToast("This item is currently out of stock");
+          return;
+        }
+        set((s) => {
+          const existing = s.cartItems.find((i) => i.productId === productId);
+          const nextQty = existing
+            ? Math.min(product.stock, existing.quantity + qty)
+            : Math.min(product.stock, qty);
+          const cartItems = existing
+            ? s.cartItems.map((i) => (i.productId === productId ? { ...i, quantity: nextQty } : i))
+            : [...s.cartItems, { productId, quantity: nextQty }];
+          return { cartItems, cartOpen: true };
+        });
+        get().showToast(`Added "${product.name}" to cart`);
+      },
+
+      updateCartQty: (productId, qty) => {
+        if (qty <= 0) {
+          get().removeFromCart(productId);
+          return;
+        }
+        const product = get().products.find((p) => p.id === productId);
+        const capped = product ? Math.min(product.stock, qty) : qty;
+        set((s) => ({
+          cartItems: s.cartItems.map((i) =>
+            i.productId === productId ? { ...i, quantity: capped } : i
+          ),
+        }));
+      },
+
+      removeFromCart: (productId) =>
+        set((s) => ({
+          cartItems: s.cartItems.filter((i) => i.productId !== productId),
+        })),
+
+      clearCart: () => set({ cartItems: [], appliedCoupon: null }),
+
+      addToEnquiry: (productId) => {
+        const product = get().products.find((p) => p.id === productId);
+        set((s) => ({
+          enquiryIds: s.enquiryIds.includes(productId)
+            ? s.enquiryIds
+            : [...s.enquiryIds, productId],
+        }));
+        if (product) get().showToast(`Added "${product.name}" to Bulk Enquiry List`);
+      },
+
+      toggleEnquiryItem: (productId) => {
+        const exists = get().enquiryIds.includes(productId);
+        set((s) => ({
+          enquiryIds: exists
+            ? s.enquiryIds.filter((id) => id !== productId)
+            : [...s.enquiryIds, productId],
+        }));
+        get().showToast(exists ? "Removed from Bulk Enquiry List" : "Added to Bulk Enquiry List");
+      },
+
+      removeFromEnquiry: (productId) =>
+        set((s) => ({ enquiryIds: s.enquiryIds.filter((id) => id !== productId) })),
+
+      clearEnquiry: () => set({ enquiryIds: [] }),
+
+      saveCurrentEnquiryAsList: (name) => {
+        const ids = get().enquiryIds;
+        if (!name.trim() || ids.length === 0) return;
+        const list: SavedEnquiryList = {
+          id: `list-${Date.now()}`,
+          name: name.trim(),
+          date: new Date().toLocaleDateString("en-GB", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          }),
+          productIds: [...ids],
+        };
+        set((s) => ({ savedLists: [list, ...s.savedLists] }));
+        if (get().customerLoggedIn) {
+          void apiJson("/api/account", "POST", {
+            action: "save_list",
+            name: list.name,
+            productIds: ids,
+          });
+        }
+        get().showToast(`Saved list "${list.name}"`);
+      },
+
+      loadSavedListToEnquiry: (listId) => {
+        const found = get().savedLists.find((l) => l.id === listId);
+        if (!found) return;
+        set((s) => ({
+          enquiryIds: Array.from(new Set([...s.enquiryIds, ...found.productIds])),
+        }));
+        get().showToast(`Loaded "${found.name}" into Bulk Enquiry List`);
+      },
+
+      toggleWishlist: (productId) => {
+        const exists = get().wishlistIds.includes(productId);
+        set((s) => ({
+          wishlistIds: exists
+            ? s.wishlistIds.filter((id) => id !== productId)
+            : [...s.wishlistIds, productId],
+        }));
+        get().showToast(exists ? "Removed from Saved Wishlist" : "Saved to Wishlist");
+      },
+
+      applyCoupon: (code, subtotal) => {
+        const normalized = code.trim().toUpperCase();
+        const found = get().coupons.find((c) => c.code === normalized && c.status === "Active");
+        if (!found) {
+          return {
+            ok: false,
+            message: "Invalid or inactive coupon code. Try DIWALI10 or FESTIVE500.",
+          };
+        }
+        if (subtotal < found.minOrder) {
+          return {
+            ok: false,
+            message: `Minimum order ₹${found.minOrder} required for ${found.code}.`,
+          };
+        }
+        set({ appliedCoupon: found.code });
+        get().showToast(`Coupon ${found.code} applied!`);
+        return { ok: true, message: `Applied ${found.code}` };
+      },
+
+      removeCoupon: () => set({ appliedCoupon: null }),
+
+      convertCartToEnquiry: () => {
+        const ids = get().cartItems.map((i) => i.productId);
+        set((s) => ({
+          enquiryIds: Array.from(new Set([...s.enquiryIds, ...ids])),
+          cartOpen: false,
+        }));
+        get().showToast("Cart items copied to Bulk Enquiry List");
+      },
+
+      addOrder: (order) => {
+        const appliedCode = get().appliedCoupon;
+        set((s) => ({
+          orders: [order, ...s.orders],
+          products: s.products.map((p) => {
+            const orderedItem = order.items.find((it) => it.sku === p.sku);
+            if (!orderedItem) return p;
+            return { ...p, stock: Math.max(0, p.stock - orderedItem.qty) };
+          }),
+          coupons: appliedCode
+            ? s.coupons.map((c) => (c.code === appliedCode ? { ...c, uses: c.uses + 1 } : c))
+            : s.coupons,
+        }));
+      },
+
+      updateOrderStatus: async (id, status, tracking) => {
+        const res = await apiJson<{ order: OrderRecord }>(
+          `/api/orders/${encodeURIComponent(id)}`,
+          "PATCH",
+          { status, trackingNumber: tracking }
+        );
+        if (!res.ok || !res.data?.order) {
+          get().showToast(res.error || "Failed to update order");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({
+          orders: s.orders.map((o) => (o.id === id ? res.data!.order : o)),
+        }));
+        get().showToast(`Order ${id} updated to ${status}`);
+        return { ok: true };
+      },
+
+      addProductReview: (productId, review) => {
+        const newReview: ProductReview = {
+          ...review,
+          id: `rev-${Date.now()}`,
+          date: new Date().toLocaleDateString("en-GB", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          }),
+        };
+        set((s) => ({
+          products: s.products.map((p) => {
+            if (p.id !== productId) return p;
+            const nextReviews = [newReview, ...p.reviews];
+            const totalCount = p.reviewCount + 1;
+            const avg = Number(
+              ((p.rating * p.reviewCount + review.rating) / totalCount).toFixed(1)
+            );
+            return { ...p, reviews: nextReviews, reviewCount: totalCount, rating: avg };
+          }),
+        }));
+        void apiJson("/api/reviews", "POST", { productId, ...review });
+        get().showToast("Thank you! Your product review has been posted.");
+      },
+
+      addEnquiry: (enquiry) => {
+        set((s) => ({ enquiries: [enquiry, ...s.enquiries] }));
+        void apiJson("/api/enquiries", "POST", enquiry);
+      },
+
+      updateEnquiryStatus: async (id, status, staffNote) => {
+        const res = await apiJson<{ enquiry: EnquiryRecord }>(
+          `/api/enquiries/${encodeURIComponent(id)}`,
+          "PATCH",
+          { status, staffNote }
+        );
+        if (!res.ok || !res.data?.enquiry) {
+          get().showToast(res.error || "Failed to update enquiry");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({
+          enquiries: s.enquiries.map((e) => (e.id === id ? res.data!.enquiry : e)),
+        }));
+        get().showToast(`Enquiry ${id} updated to ${status}`);
+        return { ok: true };
+      },
+
+      saveProduct: async (product) => {
+        const res = await apiJson<{ product: Product }>("/api/products", "POST", product);
+        if (!res.ok || !res.data?.product) {
+          get().showToast(res.error || "Failed to save product");
+          return { ok: false, error: res.error };
+        }
+        const saved = res.data.product;
+        set((s) => {
+          const exists = s.products.some((p) => p.id === saved.id);
+          return {
+            products: exists
+              ? s.products.map((p) => (p.id === saved.id ? saved : p))
+              : [saved, ...s.products],
+          };
+        });
+        get().showToast(`Saved "${saved.name}"`);
+        return { ok: true };
+      },
+
+      deleteProduct: async (id) => {
+        const res = await apiJson(`/api/products/${encodeURIComponent(id)}`, "DELETE");
+        if (!res.ok) {
+          get().showToast(res.error || "Failed to delete product");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({
+          products: s.products.filter((p) => p.id !== id),
+          cartItems: s.cartItems.filter((c) => c.productId !== id),
+          enquiryIds: s.enquiryIds.filter((eid) => eid !== id),
+        }));
+        get().showToast("Product deleted");
+        return { ok: true };
+      },
+
+      saveCategory: async (category) => {
+        const res = await apiJson<{ category: Category }>("/api/categories", "POST", category);
+        if (!res.ok || !res.data?.category) {
+          get().showToast(res.error || "Failed to save category");
+          return { ok: false, error: res.error };
+        }
+        const saved = res.data.category;
+        set((s) => {
+          const exists = s.categories.some((c) => c.slug === saved.slug);
+          return {
+            categories: exists
+              ? s.categories.map((c) => (c.slug === saved.slug ? saved : c))
+              : [...s.categories, saved],
+          };
+        });
+        get().showToast(`Saved category "${saved.name}"`);
+        return { ok: true };
+      },
+
+      deleteCategory: async (slug) => {
+        const res = await apiJson(`/api/categories?slug=${encodeURIComponent(slug)}`, "DELETE");
+        if (!res.ok) {
+          get().showToast(res.error || "Failed to delete category");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({
+          categories: s.categories.filter((c) => c.slug !== slug),
+        }));
+        get().showToast("Category removed");
+        return { ok: true };
+      },
+
+      addCoupon: async (coupon) => {
+        const res = await apiJson<{ coupon: CouponRecord }>("/api/coupons", "POST", coupon);
+        if (!res.ok || !res.data?.coupon) {
+          get().showToast(res.error || "Failed to create coupon");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({ coupons: [res.data!.coupon, ...s.coupons] }));
+        get().showToast(`Coupon ${res.data.coupon.code} created`);
+        return { ok: true };
+      },
+
+      toggleCouponStatus: async (code) => {
+        const res = await apiJson<{ coupon: CouponRecord }>("/api/coupons", "PATCH", { code });
+        if (!res.ok || !res.data?.coupon) {
+          get().showToast(res.error || "Failed to toggle coupon");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({
+          coupons: s.coupons.map((c) => (c.code === code ? res.data!.coupon : c)),
+        }));
+        get().showToast(`Coupon ${code} is now ${res.data.coupon.status}`);
+        return { ok: true };
+      },
+
+      deleteCoupon: async (code) => {
+        const res = await apiJson(`/api/coupons?code=${encodeURIComponent(code)}`, "DELETE");
+        if (!res.ok) {
+          get().showToast(res.error || "Failed to delete coupon");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({ coupons: s.coupons.filter((c) => c.code !== code) }));
+        get().showToast(`Deleted coupon ${code}`);
+        return { ok: true };
+      },
+
+      updateShowroom: async (patch) => {
+        const res = await apiJson<{ showroom: ShowroomConfig }>("/api/settings", "PATCH", patch);
+        if (!res.ok || !res.data?.showroom) {
+          get().showToast(res.error || "Failed to save showroom settings");
+          return { ok: false, error: res.error };
+        }
+        const sw = res.data.showroom;
+        set({
+          showroom: {
+            brandName: sw.brandName,
+            shortName: sw.shortName,
+            address: sw.address,
+            phone: sw.phone,
+            whatsappNumber: sw.whatsappNumber,
+            email: sw.email,
+            hours: sw.hours,
+            gstin: sw.gstin,
+            pesoLicense: sw.pesoLicense,
+            specialOfferEnabled: Boolean(sw.specialOfferEnabled),
+            specialOfferBadge: sw.specialOfferBadge || "Limited Festive Offer",
+            specialOfferTitle: sw.specialOfferTitle || "Diwali Mega Combo Offer",
+            specialOfferSubtitle: sw.specialOfferSubtitle || "",
+            specialOfferImageUrl: sw.specialOfferImageUrl || "",
+            specialOfferCtaText: sw.specialOfferCtaText || "Shop Offer Now",
+            specialOfferCtaLink: sw.specialOfferCtaLink || "/shop",
+          },
+        });
+        get().showToast("Showroom settings saved");
+        return { ok: true };
+      },
+
+      logoutCustomer: async () => {
+        await apiJson("/api/auth/customer", "DELETE");
+        set({ customerLoggedIn: false, addresses: [], savedLists: [] });
+        get().showToast("Signed out");
+      },
+
+      updateCustomerProfile: (patch) => {
+        set((s) => ({ customerProfile: { ...s.customerProfile, ...patch } }));
+        void apiJson("/api/account", "PATCH", patch);
+        get().showToast("Profile updated");
+      },
+
+      addAddress: (address) => {
+        const id = `addr-${Date.now()}`;
+        set((s) => ({
+          addresses: address.isDefault
+            ? [{ ...address, id }, ...s.addresses.map((a) => ({ ...a, isDefault: false }))]
+            : [...s.addresses, { ...address, id }],
+        }));
+        void apiJson("/api/account", "POST", { action: "add_address", address });
+        get().showToast("Delivery address added");
+      },
+
+      removeAddress: (id) => {
+        set((s) => ({ addresses: s.addresses.filter((a) => a.id !== id) }));
+        void apiJson(`/api/account?addressId=${encodeURIComponent(id)}`, "DELETE");
+        get().showToast("Address removed");
+      },
+
+      setDefaultAddress: (id) => {
+        set((s) => ({
+          addresses: s.addresses.map((a) => ({ ...a, isDefault: a.id === id })),
+        }));
+        void apiJson("/api/account", "POST", { action: "set_default_address", id });
+        get().showToast("Default delivery address updated");
+      },
+
+      logoutAdmin: async () => {
+        await apiJson("/api/auth/admin", "DELETE");
+        set({ adminLoggedIn: false, adminEmail: "" });
+      },
+    }),
+    {
+      name: "svv-crackers-client-v3",
+      storage: createJSONStorage(() =>
+        typeof window !== "undefined"
+          ? window.localStorage
+          : {
+              getItem: () => null,
+              setItem: () => {},
+              removeItem: () => {},
+            }
+      ),
+      skipHydration: true,
+      partialize: (state) => ({
+        cartItems: state.cartItems,
+        enquiryIds: state.enquiryIds,
+        wishlistIds: state.wishlistIds,
+        appliedCoupon: state.appliedCoupon,
+        pincode: state.pincode,
+      }),
+    }
+  )
+);

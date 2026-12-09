@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-cream: #FFF7EE;
+  --color-sand: #FDF4EA;
+  --color-sand-deep: #F9EBDC;
+  --color-surface: #FFFFFF;
+  --color-border-warm: #EEDCC9;
+  --color-border-soft: #F3E5D5;
+  --color-terracotta: #C8430A;
+  --color-terracotta-hover: #A83607;
+  --color-terracotta-soft: #FEECE2;
+  --color-gold-soft: #FEF3C7;
+  --color-gold-text: #92400E;
+  --color-gold-ring: #D97706;
+  --color-rose-soft: #FEE2E2;
+  --color-rose-text: #991B1B;
+  --color-whatsapp: #15803D;
+  --color-whatsapp-hover: #166534;
+  --color-ink: #1F1D1B;
+  --color-muted: #5C554E;
+  --color-subtle: #8C8278;
+  --font-sans: "Plus Jakarta Sans", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #FFF7EE;
+    color: #1F1D1B;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :where(a, button, input, select, textarea, [role="checkbox"]):focus-visible {
+    outline: 2px solid #C8430A;
+    outline-offset: 2px;
+  }
+}
+
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 1rem;
+  z-index: 100;
+  background-color: #1F1D1B;
+  color: #FFFFFF;
+  padding: 0.6rem 1rem;
+  border-radius: 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus {
+  top: 0.75rem;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background-color: #FFFFFF !important;
+  }
+}
