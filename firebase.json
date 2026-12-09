@@ -1,0 +1,14 @@
+{
+  "apphosting": {
+    "backendId": "sri-vetri-vinayaka-crackers",
+    "rootDir": ".",
+    "ignore": [
+      "node_modules",
+      ".git",
+      "firebase-debug.log",
+      "firebase-debug.*.log",
+      ".next",
+      "ROYAL CRACKERS - *.png"
+    ]
+  }
+}

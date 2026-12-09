@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { StoreProvider } from "@/context/StoreContext";
 import { StoreShell } from "@/components/StoreShell";
+import { FirebaseAnalytics } from "@/components/FirebaseAnalytics";
 
 export const metadata: Metadata = {
   title: "SRIVETRIVINAYAKA CRACKERS | Sivakasi Green Crackers & Festive Store",
@@ -17,6 +18,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
+        <FirebaseAnalytics />
         <StoreProvider>
           <StoreShell>{children}</StoreShell>
         </StoreProvider>

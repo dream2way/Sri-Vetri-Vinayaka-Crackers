@@ -1,0 +1,18 @@
+runConfig:
+  cpu: 1
+  memoryMiB: 512
+  minInstances: 0
+  maxInstances: 2
+  concurrency: 80
+
+env:
+  - variable: DATABASE_URL
+    value: file:./dev.db
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: AUTH_SECRET
+    value: svv-crackers-sivakasi-2026-hmac-secret-key
+    availability:
+      - BUILD
+      - RUNTIME
