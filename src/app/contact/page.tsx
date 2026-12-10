@@ -89,9 +89,7 @@ export default function ContactPage() {
           <div className="rounded-3xl bg-[#FDF4EA] border border-[#EEDCC9] p-6 text-center space-y-2">
             <MapPin className="w-8 h-8 text-[#C8430A] mx-auto" />
             <p className="font-bold text-sm text-[#1F1D1B]">{showroom.shortName}</p>
-            <p className="text-xs text-[#5C554E]">
-              9.4533° N, 77.7970° E • Opposite Sivakasi Bus Terminus Road
-            </p>
+            <p className="text-xs text-[#5C554E]">{showroom.address}</p>
           </div>
         </div>
 

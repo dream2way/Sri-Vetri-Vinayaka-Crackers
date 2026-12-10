@@ -596,7 +596,11 @@ export default function CheckoutPage() {
 
           <button
             type="submit"
-            disabled={submitting || (deliveryMode === "delivery" && totals.subtotal < 500)}
+            disabled={
+              submitting ||
+              (deliveryMode === "delivery" &&
+                (totals.subtotal < 500 || !pinInfo.valid || !pinInfo.serviceable))
+            }
             className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold text-sm py-3.5 cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
@@ -609,6 +613,15 @@ export default function CheckoutPage() {
           {deliveryMode === "delivery" && totals.subtotal < 500 && (
             <p className="text-[11px] text-[#991B1B] text-center font-semibold">
               Minimum order ₹500 required for parcel dispatch (or choose Showroom Pickup).
+            </p>
+          )}
+          {deliveryMode === "delivery" && (!pinInfo.valid || !pinInfo.serviceable) && (
+            <p className="text-[11px] text-[#991B1B] text-center font-semibold">
+              {pinInfo.zoneLabel}. Choose Showroom Pickup or submit a{" "}
+              <Link href="/enquiry" className="underline">
+                Bulk Enquiry
+              </Link>
+              .
             </p>
           )}
         </aside>

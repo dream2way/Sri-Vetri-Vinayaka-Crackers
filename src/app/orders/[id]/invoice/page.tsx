@@ -64,17 +64,58 @@ export default function OrderInvoicePage({
     );
   }
 
+  const isCancelled = order.status === "Cancelled";
+  const isPaid = order.paymentStatus === "Paid";
+
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      <div className="no-print flex flex-wrap items-center justify-between gap-3 bg-[#DCFCE7] border border-[#BBF7D0] rounded-2xl p-4">
+      <div
+        className={`no-print flex flex-wrap items-center justify-between gap-3 border rounded-2xl p-4 ${
+          isCancelled
+            ? "bg-[#FEE2E2] border-[#FECACA]"
+            : order.status === "Pending"
+              ? "bg-[#FEF3C7] border-[#FDE68A]"
+              : "bg-[#DCFCE7] border-[#BBF7D0]"
+        }`}
+      >
         <div className="flex items-center gap-3">
-          <CheckCircle2 className="w-6 h-6 text-[#15803D]" />
+          <CheckCircle2
+            className={`w-6 h-6 ${
+              isCancelled
+                ? "text-[#991B1B]"
+                : order.status === "Pending"
+                  ? "text-[#92400E]"
+                  : "text-[#15803D]"
+            }`}
+          />
           <div>
-            <p className="text-sm font-extrabold text-[#15803D]">
-              Order Confirmed — {order.id}
+            <p
+              className={`text-sm font-extrabold ${
+                isCancelled
+                  ? "text-[#991B1B]"
+                  : order.status === "Pending"
+                    ? "text-[#92400E]"
+                    : "text-[#15803D]"
+              }`}
+            >
+              {isCancelled
+                ? `Order Cancelled — ${order.id}`
+                : order.status === "Pending"
+                  ? `Order Pending — ${order.id}`
+                  : `Order ${order.status} — ${order.id}`}
             </p>
-            <p className="text-xs text-[#166534]">
-              Your printable GST Tax Invoice is ready below.
+            <p
+              className={`text-xs ${
+                isCancelled
+                  ? "text-[#7F1D1D]"
+                  : order.status === "Pending"
+                    ? "text-[#92400E]"
+                    : "text-[#166534]"
+              }`}
+            >
+              {isCancelled
+                ? "This order has been cancelled."
+                : "Your printable GST Tax Invoice is ready below."}
             </p>
           </div>
         </div>
@@ -136,7 +177,13 @@ export default function OrderInvoicePage({
             <p className="font-bold text-[#5C554E] uppercase tracking-wider text-[10px]">
               Fulfillment Status
             </p>
-            <p className="font-extrabold text-sm text-[#15803D] mt-1">{order.status}</p>
+            <p
+              className={`font-extrabold text-sm mt-1 ${
+                isCancelled ? "text-[#991B1B]" : "text-[#15803D]"
+              }`}
+            >
+              {order.status}
+            </p>
             {order.trackingNumber && (
               <p className="text-[#5C554E] mt-1">Tracking: {order.trackingNumber}</p>
             )}
@@ -156,8 +203,8 @@ export default function OrderInvoicePage({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F3E5D5]">
-              {order.items.map((item) => (
-                <tr key={item.sku}>
+              {order.items.map((item, idx) => (
+                <tr key={`${item.sku}-${idx}`}>
                   <td className="py-3 font-semibold text-[#5C554E]">{item.sku}</td>
                   <td className="py-3 font-bold text-[#1F1D1B]">{item.name}</td>
                   <td className="py-3 text-right">{item.qty}</td>
@@ -194,7 +241,9 @@ export default function OrderInvoicePage({
               </span>
             </div>
             <div className="flex justify-between pt-2.5 border-t border-[#EEDCC9] text-base font-extrabold text-[#1F1D1B]">
-              <span>Total Paid</span>
+              <span>
+                {isPaid ? "Total Paid" : `Total Payable (${order.paymentStatus})`}
+              </span>
               <span>{formatINR(order.total)}</span>
             </div>
           </div>

@@ -19,6 +19,7 @@ export function CustomerAuthCard({
 
   const [fullName, setFullName] = useState("");
   const [city, setCity] = useState("");
+  const [phone, setPhone] = useState("");
   const [emailOrPhone, setEmailOrPhone] = useState("");
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -38,6 +39,7 @@ export function CustomerAuthCard({
           password,
           name: fullName,
           city,
+          phone,
         }),
       });
       const data = await res.json();
@@ -162,6 +164,23 @@ export function CustomerAuthCard({
                 className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
               />
             </div>
+
+            {tab === "register" && (
+              <div>
+                <label htmlFor="auth-phone" className="block text-xs font-bold mb-1">
+                  Mobile / WhatsApp Number (for order updates)
+                </label>
+                <input
+                  id="auth-phone"
+                  type="tel"
+                  autoComplete="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+91 98765 43210"
+                  className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
+                />
+              </div>
+            )}
 
             <div>
               <label htmlFor="auth-password" className="block text-xs font-bold mb-1">Password</label>

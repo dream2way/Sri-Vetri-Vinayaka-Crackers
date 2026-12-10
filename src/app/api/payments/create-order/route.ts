@@ -9,6 +9,7 @@ import {
   priceOrderItemsFromDb,
   confirmOrderAndDeductStock,
 } from "@/lib/order-service";
+import { checkPincodeServiceability } from "@/lib/utils";
 import type { OrderRecord } from "@/data/store";
 
 export async function GET() {
@@ -50,11 +51,33 @@ export async function POST(request: Request) {
     const isPickup = body.deliveryMode === "pickup";
     const isCod = body.paymentMethod === "Cash on Delivery";
     const deliveryAddress = String(body.address || "").trim();
-    if (!isPickup && !deliveryAddress) {
-      return NextResponse.json(
-        { error: "Delivery address is required for parcel dispatch." },
-        { status: 400 }
-      );
+    const pincodeStr = isPickup ? "626123" : String(body.pincode || "").trim();
+    if (!isPickup) {
+      if (!deliveryAddress) {
+        return NextResponse.json(
+          { error: "Delivery address is required for parcel dispatch." },
+          { status: 400 }
+        );
+      }
+      const pinCheck = checkPincodeServiceability(pincodeStr);
+      if (!pinCheck.valid || !pinCheck.serviceable) {
+        return NextResponse.json(
+          {
+            error:
+              "Parcel delivery is only available for Tamil Nadu & South India pincodes. Please select Showroom Pickup or submit a Bulk Enquiry.",
+          },
+          { status: 400 }
+        );
+      }
+      if (pricing.subtotal < 500) {
+        return NextResponse.json(
+          {
+            error:
+              "Minimum ₹500 order value is required for parcel dispatch (or select Showroom Pickup).",
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const cfg = getRazorpayConfig();
@@ -100,7 +123,7 @@ export async function POST(request: Request) {
       address: isPickup
         ? deliveryAddress || "Sivakasi Showroom Pickup"
         : deliveryAddress,
-      pincode: isPickup ? "626123" : String(body.pincode || "625001").trim(),
+      pincode: pincodeStr,
       paymentMethod: String(
         body.paymentMethod || "UPI"
       ) as OrderRecord["paymentMethod"],
@@ -108,6 +131,7 @@ export async function POST(request: Request) {
       status: "Pending",
       razorpayOrderId: gwOrder?.id ?? undefined,
       gatewayMode: isCod ? "COD" : gwOrder?.mode ?? cfg.mode,
+      couponCode: pricing.validCouponCode,
       subtotal: pricing.subtotal,
       discount: pricing.discount,
       gst: pricing.gst,

@@ -32,11 +32,18 @@ export default function BulkEnquiryPage() {
     trackWhatsappClick,
   } = useStore();
 
-  const selectedProducts = products.filter((p) => enquiryIds.includes(p.id));
+  const selectedProducts = products.filter(
+    (p) => p.status === "Published" && enquiryIds.includes(p.id)
+  );
 
-  const [fullName, setFullName] = useState(customerProfile.name);
-  const [phone, setPhone] = useState(customerProfile.phone);
-  const [city, setCity] = useState(customerProfile.city);
+  const [contactDraft, setContactDraft] = useState<{
+    fullName?: string;
+    phone?: string;
+    city?: string;
+  }>({});
+  const fullName = contactDraft.fullName ?? customerProfile.name;
+  const phone = contactDraft.phone ?? customerProfile.phone;
+  const city = contactDraft.city ?? customerProfile.city;
   const [notes, setNotes] = useState("");
   const [consent, setConsent] = useState(true);
   const [listName, setListName] = useState("");
@@ -260,7 +267,7 @@ ${notes ? `Notes: ${notes}` : ""}
               required
               autoComplete="name"
               value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
+              onChange={(e) => setContactDraft((d) => ({ ...d, fullName: e.target.value }))}
               placeholder="e.g., Karthik Subramanian"
               className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
             />
@@ -274,7 +281,7 @@ ${notes ? `Notes: ${notes}` : ""}
                 required
                 autoComplete="tel"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => setContactDraft((d) => ({ ...d, phone: e.target.value }))}
                 placeholder="+91 98765 43210"
                 className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
               />
@@ -286,7 +293,7 @@ ${notes ? `Notes: ${notes}` : ""}
                 required
                 autoComplete="address-level2"
                 value={city}
-                onChange={(e) => setCity(e.target.value)}
+                onChange={(e) => setContactDraft((d) => ({ ...d, city: e.target.value }))}
                 placeholder="e.g., Madurai"
                 className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
               />

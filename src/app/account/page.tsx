@@ -82,7 +82,9 @@ export default function CustomerAccountPage() {
   const [newCity, setNewCity] = useState("");
   const [newPin, setNewPin] = useState("");
 
-  const wishlistedProducts = products.filter((p) => wishlistIds.includes(p.id));
+  const wishlistedProducts = products.filter(
+    (p) => p.status === "Published" && wishlistIds.includes(p.id)
+  );
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,7 +117,17 @@ export default function CustomerAccountPage() {
     }
   };
 
-  if (bootstrapped && !customerLoggedIn) {
+  if (!bootstrapped) {
+    return (
+      <div className="min-h-screen bg-[#FFF7EE] flex items-center justify-center p-4">
+        <div className="rounded-2xl bg-white border border-[#EEDCC9] px-6 py-4 text-xs font-bold text-[#5C554E]">
+          Loading Customer Portal...
+        </div>
+      </div>
+    );
+  }
+
+  if (!customerLoggedIn) {
     return (
       <div className="min-h-screen bg-[#FFF7EE] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-3xl border border-[#EEDCC9] p-8 text-center space-y-4">

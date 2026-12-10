@@ -11,6 +11,17 @@ import {
 } from "@/lib/auth";
 import type { DbUser } from "@/lib/serializers";
 
+function normalizePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith("0")) {
+    return digits.slice(1);
+  }
+  return digits;
+}
+
 export async function POST(request: Request) {
   try {
     const limited = await enforceRateLimit(request, "auth:customer", {
@@ -44,12 +55,11 @@ export async function POST(request: Request) {
       const name = String(body.name || "").trim();
       const city = String(body.city || "Sivakasi").trim();
       const isPhone = /^\+?\d[\d\s-]{6,}$/.test(identifier);
+      const rawPhone = isPhone ? identifier : String(body.phone || "").trim();
+      const phoneNormalized = normalizePhone(rawPhone);
       const email = isPhone
-        ? `${identifier.replace(/\D/g, "")}@customer.svv.in`
+        ? `${phoneNormalized || identifier.replace(/\D/g, "")}@customer.svv.in`
         : identifier.toLowerCase();
-      const phone = isPhone
-        ? identifier
-        : String(body.phone || "").trim();
 
       const existingSnap = await db
         .collection(COLLECTIONS.users)
@@ -58,17 +68,32 @@ export async function POST(request: Request) {
         .get();
       if (!existingSnap.empty) {
         return NextResponse.json(
-          { error: "An account with this email already exists" },
+          { error: "An account with this email or mobile already exists" },
           { status: 409 }
         );
       }
 
+      if (phoneNormalized.length >= 10) {
+        const phoneDup = await db
+          .collection(COLLECTIONS.users)
+          .where("phoneNormalized", "==", phoneNormalized)
+          .limit(1)
+          .get();
+        if (!phoneDup.empty) {
+          return NextResponse.json(
+            { error: "An account with this mobile number already exists" },
+            { status: 409 }
+          );
+        }
+      }
+
       const id = `CUS-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-      const created: DbUser = {
+      const created: DbUser & { phoneNormalized?: string } = {
         id,
         name: name || "Festive Customer",
         email,
-        phone,
+        phone: rawPhone,
+        phoneNormalized,
         city,
         passwordHash: hashPassword(password),
         role: "CUSTOMER",
@@ -106,7 +131,7 @@ export async function POST(request: Request) {
       });
     }
 
-    // Sign in by email or phone
+    // Sign in by email, exact phone, or normalized mobile digits
     const byEmail = await db
       .collection(COLLECTIONS.users)
       .where("email", "==", identifier.toLowerCase())
@@ -125,6 +150,20 @@ export async function POST(request: Request) {
         .get();
       if (!byPhone.empty) {
         user = byPhone.docs[0].data() as DbUser;
+      }
+    }
+
+    if (!user) {
+      const norm = normalizePhone(identifier);
+      if (norm.length >= 10) {
+        const byNorm = await db
+          .collection(COLLECTIONS.users)
+          .where("phoneNormalized", "==", norm)
+          .limit(1)
+          .get();
+        if (!byNorm.empty) {
+          user = byNorm.docs[0].data() as DbUser;
+        }
       }
     }
 

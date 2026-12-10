@@ -40,7 +40,7 @@ export default function CategoriesPage() {
                   <ProductArtwork
                     categorySlug={cat.slug}
                     variant={variants[idx % variants.length]}
-                    badgeText={`${catProducts.length || cat.productCount} Items`}
+                    badgeText={`${catProducts.length} Items`}
                   />
                 </div>
                 <div className="flex items-center justify-between gap-2">

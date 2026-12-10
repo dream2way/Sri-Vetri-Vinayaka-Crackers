@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
-import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
+import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { getSessionUser, canAccessOrder } from "@/lib/auth";
 import { serializeOrder, type DbOrder } from "@/lib/serializers";
+import {
+  ALLOWED_ORDER_STATUSES,
+  updateOrderStatusWithInventory,
+} from "@/lib/order-service";
+import type { OrderRecord } from "@/data/store";
 
 export async function GET(
   _request: Request,
@@ -40,37 +45,32 @@ export async function PATCH(
 
     const { id } = await params;
     const body = await request.json();
-    const db = getDb();
-    const ref = db.collection(COLLECTIONS.orders).doc(id);
-    const snap = await ref.get();
-    if (!snap.exists) {
+    const nextStatus = String(body.status || "") as OrderRecord["status"];
+    if (!ALLOWED_ORDER_STATUSES.has(nextStatus)) {
+      return NextResponse.json(
+        { error: "Invalid order status value" },
+        { status: 400 }
+      );
+    }
+
+    const updated = await updateOrderStatusWithInventory({
+      orderId: id,
+      status: nextStatus,
+      trackingNumber:
+        body.trackingNumber !== undefined
+          ? String(body.trackingNumber)
+          : undefined,
+      activityBy: session.name,
+    });
+
+    if (!updated) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    const patch: Record<string, unknown> = { status: String(body.status) };
-    if (body.trackingNumber !== undefined) {
-      patch.trackingNumber = String(body.trackingNumber);
-    }
-
-    await ref.update(patch);
-    const updated = {
-      ...(snap.data() as DbOrder),
-      ...patch,
-      id,
-    } as DbOrder;
-
-    await logAdminActivity({
-      title: `Updated Order ${id} to ${updated.status}`,
-      by: session.name,
-      dotColor: "bg-[#C8430A]",
-    });
-
     return NextResponse.json({ order: serializeOrder(updated) });
   } catch (err) {
-    console.error("Update order error:", err);
-    return NextResponse.json(
-      { error: "Failed to update order" },
-      { status: 500 }
-    );
+    const message =
+      err instanceof Error ? err.message : "Failed to update order";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

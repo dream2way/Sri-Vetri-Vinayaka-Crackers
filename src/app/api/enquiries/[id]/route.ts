@@ -25,7 +25,21 @@ export async function PATCH(
       return NextResponse.json({ error: "Enquiry not found" }, { status: 404 });
     }
 
-    const patch: Record<string, unknown> = { status: String(body.status) };
+    const ALLOWED_STATUSES = new Set([
+      "New",
+      "Under Review",
+      "Responded",
+      "Closed",
+    ]);
+    const nextStatus = String(body.status || "");
+    if (!ALLOWED_STATUSES.has(nextStatus)) {
+      return NextResponse.json(
+        { error: "Invalid enquiry status value" },
+        { status: 400 }
+      );
+    }
+
+    const patch: Record<string, unknown> = { status: nextStatus };
     if (body.staffNote !== undefined) {
       patch.staffNote = String(body.staffNote);
     }

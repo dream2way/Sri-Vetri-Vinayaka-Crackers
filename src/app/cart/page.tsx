@@ -236,6 +236,11 @@ export default function CartPage() {
             </div>
 
             <div className="space-y-2.5">
+              {totals.subtotal < 500 && (
+                <p className="rounded-xl bg-[#FEF3C7] text-[#92400E] px-3 py-2 text-[11px] font-semibold">
+                  Add {formatINR(500 - totals.subtotal)} more for parcel dispatch (minimum ₹500), or choose Showroom Pickup at checkout.
+                </p>
+              )}
               <Link
                 href="/checkout"
                 className="block w-full text-center rounded-xl bg-[#C8430A] hover:bg-[#A83607] text-white font-bold text-sm py-3.5 transition-colors"

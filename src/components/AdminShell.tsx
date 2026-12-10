@@ -35,7 +35,17 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { toastMessage, showroom, logoutAdmin, bootstrapped, adminLoggedIn } = useStore();
 
-  if (bootstrapped && !adminLoggedIn) {
+  if (!bootstrapped) {
+    return (
+      <div className="min-h-screen bg-[#FFF7EE] flex items-center justify-center p-4">
+        <div className="rounded-2xl bg-white border border-[#EEDCC9] px-6 py-4 text-xs font-bold text-[#5C554E]">
+          Loading Admin Console...
+        </div>
+      </div>
+    );
+  }
+
+  if (!adminLoggedIn) {
     return (
       <div className="min-h-screen bg-[#FFF7EE] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-3xl border border-[#EEDCC9] p-8 text-center space-y-4">
