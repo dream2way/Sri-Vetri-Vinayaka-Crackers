@@ -15,11 +15,22 @@ export async function POST(request: Request) {
 
     await ensureDatabaseSeeded();
     const db = getDb();
-    const body = await request.json();
-    const productId = String(body.productId || "");
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
+    const productId = String(body.productId || "").trim();
     const author = String(body.author || "Verified Buyer").trim();
     const city = String(body.city || "Tamil Nadu").trim();
-    const rating = Math.min(5, Math.max(1, Number(body.rating || 5)));
+    const rawRating =
+      body.rating === undefined || body.rating === null ? 5 : Number(body.rating);
+    if (!Number.isFinite(rawRating) || rawRating < 1 || rawRating > 5) {
+      return NextResponse.json(
+        { error: "Rating must be a number between 1 and 5" },
+        { status: 400 }
+      );
+    }
+    const rating = Math.round(rawRating);
     const comment = String(body.comment || "").trim();
 
     if (!productId || !comment) {

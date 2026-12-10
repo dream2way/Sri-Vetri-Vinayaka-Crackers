@@ -14,6 +14,7 @@ import {
   type DbUser,
 } from "@/lib/serializers";
 import type { Category, CouponRecord } from "@/data/store";
+import { normalizeIndianPhone } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -35,10 +36,12 @@ export async function GET() {
     const categories = categoriesSnap.docs.map((d) =>
       serializeCategory({ slug: d.id, ...(d.data() as Partial<Category>) })
     );
+    const isAdmin = session?.role === "ADMIN";
     const products = productsSnap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Partial<DbProduct>) }))
       .sort((a, b) => Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0))
-      .map((p) => serializeProduct(p));
+      .map((p) => serializeProduct(p))
+      .filter((p) => isAdmin || p.status === "Published");
     const coupons = couponsSnap.docs.map((d) =>
       serializeCoupon({ code: d.id, ...(d.data() as Partial<CouponRecord>) })
     );
@@ -150,7 +153,10 @@ export async function GET() {
         addresses = Array.isArray(user.addresses) ? user.addresses : [];
         savedLists = Array.isArray(user.savedLists) ? user.savedLists : [];
 
-        const [ordersSnap, enquiriesSnap] = await Promise.all([
+        const normalizedPhone = user.phone
+          ? normalizeIndianPhone(user.phone)
+          : "";
+        const [ordersSnap, exactEnquiriesSnap, normEnquiriesSnap] = await Promise.all([
           db
             .collection(COLLECTIONS.orders)
             .where("userId", "==", session.userId)
@@ -161,6 +167,12 @@ export async function GET() {
                 .where("phone", "==", user.phone)
                 .get()
             : Promise.resolve(null),
+          normalizedPhone.length >= 10
+            ? db
+                .collection(COLLECTIONS.enquiries)
+                .where("phoneNormalized", "==", normalizedPhone)
+                .get()
+            : Promise.resolve(null),
         ]);
 
         orders = ordersSnap.docs
@@ -168,14 +180,18 @@ export async function GET() {
           .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0))
           .map((o) => serializeOrder(o));
 
-        if (enquiriesSnap) {
-          enquiries = enquiriesSnap.docs
-            .map((d) => ({ id: d.id, ...(d.data() as Partial<DbEnquiry>) }))
-            .sort(
-              (a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0)
-            )
-            .map((e) => serializeEnquiry(e));
+        const seenEnq = new Map<string, Partial<DbEnquiry> & { id: string }>();
+        for (const snap of [exactEnquiriesSnap, normEnquiriesSnap]) {
+          if (!snap) continue;
+          for (const d of snap.docs) {
+            if (!seenEnq.has(d.id)) {
+              seenEnq.set(d.id, { id: d.id, ...(d.data() as Partial<DbEnquiry>) });
+            }
+          }
         }
+        enquiries = Array.from(seenEnq.values())
+          .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0))
+          .map((e) => serializeEnquiry(e));
       }
     }
 

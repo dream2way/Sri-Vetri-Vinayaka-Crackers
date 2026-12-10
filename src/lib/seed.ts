@@ -1,5 +1,6 @@
 import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { hashPassword } from "@/lib/auth";
+import { normalizeIndianPhone } from "@/lib/utils";
 import {
   SHOWROOM,
   CATEGORIES,
@@ -138,6 +139,7 @@ async function runSeedIfEmpty() {
         name: c.name,
         email: c.email,
         phone: c.phone,
+        phoneNormalized: normalizeIndianPhone(c.phone),
         city: c.city,
         passwordHash: customerPass,
         role: "CUSTOMER",
@@ -162,6 +164,7 @@ async function runSeedIfEmpty() {
     INITIAL_ENQUIRIES.forEach((enq, idx) => {
       batch.set(db.collection(COLLECTIONS.enquiries).doc(enq.id), {
         ...enq,
+        phoneNormalized: normalizeIndianPhone(enq.phone),
         staffNote: enq.staffNote ?? "",
         createdAtMs: baseTime + idx,
       });

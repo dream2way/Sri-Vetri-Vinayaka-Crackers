@@ -7,14 +7,25 @@ import { sanitizeSafeUrl, slugify } from "@/lib/utils";
 import type { CategorySlug, Product } from "@/data/store";
 
 export async function GET() {
-  await ensureDatabaseSeeded();
-  const db = getDb();
-  const snap = await db.collection(COLLECTIONS.products).get();
-  const products = snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as Partial<DbProduct>) }))
-    .sort((a, b) => Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0))
-    .map((p) => serializeProduct(p));
-  return NextResponse.json({ products });
+  try {
+    await ensureDatabaseSeeded();
+    const db = getDb();
+    const session = await getSessionUser();
+    const isAdmin = session?.role === "ADMIN";
+    const snap = await db.collection(COLLECTIONS.products).get();
+    const products = snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Partial<DbProduct>) }))
+      .sort((a, b) => Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0))
+      .map((p) => serializeProduct(p))
+      .filter((p) => isAdmin || p.status === "Published");
+    return NextResponse.json({ products });
+  } catch (err) {
+    console.error("List products error:", err);
+    return NextResponse.json(
+      { error: "Failed to load products" },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(request: Request) {

@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { SHOWROOM } from "@/data/store";
 
@@ -94,7 +95,10 @@ export default async function PolicyPage({
     },
   };
 
-  const policy = POLICY_MAP[slug] ?? POLICY_MAP.terms;
+  const policy = POLICY_MAP[slug];
+  if (!policy) {
+    notFound();
+  }
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">

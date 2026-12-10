@@ -44,38 +44,34 @@ export async function priceOrderItemsFromDb(
     lineSubtotal: number;
   }[] = [];
 
-  const mergedRequests = new Map<string, LineInput>();
-  for (const reqItem of lineRequests) {
-    const key = String(reqItem.productId || reqItem.sku || "");
-    if (!key) continue;
-    const qty = Math.max(1, Number(reqItem.qty || 1));
-    const prev = mergedRequests.get(key);
-    if (prev) {
-      prev.qty += qty;
-    } else {
-      mergedRequests.set(key, {
-        productId: reqItem.productId,
-        sku: reqItem.sku,
-        qty,
-      });
+  const resolvedProducts = new Map<string, { product: DbProduct; qty: number }>();
+  for (const rawItem of lineRequests) {
+    if (!rawItem || typeof rawItem !== "object") {
+      throw new Error("Invalid cart item");
     }
-  }
+    const rawProductId =
+      rawItem.productId !== undefined ? String(rawItem.productId).trim() : "";
+    const rawSku = rawItem.sku !== undefined ? String(rawItem.sku).trim() : "";
+    if (!rawProductId && !rawSku) {
+      throw new Error("Each cart item must specify a productId or sku");
+    }
+    const parsedQty =
+      rawItem.qty === undefined || rawItem.qty === null ? 1 : Number(rawItem.qty);
+    if (!Number.isInteger(parsedQty) || parsedQty < 1) {
+      throw new Error("Item quantity must be a positive whole number");
+    }
 
-  for (const reqItem of mergedRequests.values()) {
     let dbProduct: DbProduct | null = null;
-    if (reqItem.productId) {
-      const snap = await db
-        .collection(COLLECTIONS.products)
-        .doc(String(reqItem.productId))
-        .get();
+    if (rawProductId) {
+      const snap = await db.collection(COLLECTIONS.products).doc(rawProductId).get();
       if (snap.exists) {
         dbProduct = snap.data() as DbProduct;
       }
     }
-    if (!dbProduct && reqItem.sku) {
+    if (!dbProduct && rawSku) {
       const qSnap = await db
         .collection(COLLECTIONS.products)
-        .where("sku", "==", String(reqItem.sku))
+        .where("sku", "==", rawSku)
         .limit(1)
         .get();
       if (!qSnap.empty) {
@@ -84,13 +80,25 @@ export async function priceOrderItemsFromDb(
     }
 
     if (!dbProduct) {
-      throw new Error(`Product ${reqItem.sku || reqItem.productId} not found`);
+      throw new Error(`Product ${rawSku || rawProductId} not found`);
     }
     if (dbProduct.status !== "Published") {
       throw new Error(`${dbProduct.name} is currently unavailable`);
     }
 
-    const qty = Math.max(1, Number(reqItem.qty || 1));
+    const prev = resolvedProducts.get(dbProduct.id);
+    if (prev) {
+      prev.qty += parsedQty;
+    } else {
+      resolvedProducts.set(dbProduct.id, { product: dbProduct, qty: parsedQty });
+    }
+  }
+
+  if (resolvedProducts.size === 0) {
+    throw new Error("Cart is empty");
+  }
+
+  for (const { product: dbProduct, qty } of resolvedProducts.values()) {
     if (dbProduct.stock < qty) {
       throw new Error(`Insufficient stock for ${dbProduct.name}`);
     }
@@ -116,7 +124,8 @@ export async function priceOrderItemsFromDb(
 
   let discount = 0;
   let validCouponCode: string | null = null;
-  const normalizedCode = couponCode ? couponCode.trim().toUpperCase() : "";
+  const normalizedCode =
+    typeof couponCode === "string" ? couponCode.trim().toUpperCase() : "";
   if (normalizedCode) {
     const couponSnap = await db
       .collection(COLLECTIONS.coupons)
@@ -150,6 +159,88 @@ export async function priceOrderItemsFromDb(
   };
 }
 
+function buildQtyByProduct(
+  items: { productId?: string; qty?: number }[] | undefined
+): Map<string, number> {
+  const qtyByProduct = new Map<string, number>();
+  for (const item of items || []) {
+    if (item.productId) {
+      qtyByProduct.set(
+        item.productId,
+        (qtyByProduct.get(item.productId) ?? 0) + Number(item.qty || 0)
+      );
+    }
+  }
+  return qtyByProduct;
+}
+
+function hasOrderStockDeducted(existing: DbOrder): boolean {
+  if (typeof existing.stockDeducted === "boolean") {
+    return existing.stockDeducted;
+  }
+  return existing.status !== "Pending" || existing.paymentStatus === "Paid";
+}
+
+export async function createCodOrderWithStock(
+  order: DbOrder & { items: (DbOrder["items"][number] & { productId?: string })[] }
+): Promise<DbOrder> {
+  const db = getDb();
+  const orderRef = db.collection(COLLECTIONS.orders).doc(order.id);
+
+  return db.runTransaction(async (tx) => {
+    const qtyByProduct = buildQtyByProduct(order.items);
+    const productSnaps = new Map<
+      string,
+      FirebaseFirestore.DocumentSnapshot<FirebaseFirestore.DocumentData>
+    >();
+
+    for (const productId of qtyByProduct.keys()) {
+      const snap = await tx.get(db.collection(COLLECTIONS.products).doc(productId));
+      productSnaps.set(productId, snap);
+    }
+
+    const effectiveCoupon = order.discount > 0 ? order.couponCode : null;
+    const couponRef = effectiveCoupon
+      ? db.collection(COLLECTIONS.coupons).doc(effectiveCoupon)
+      : null;
+    const couponSnap = couponRef ? await tx.get(couponRef) : null;
+
+    for (const [productId, totalQty] of qtyByProduct.entries()) {
+      const snap = productSnaps.get(productId);
+      if (!snap?.exists) throw new Error("Ordered product no longer exists");
+      const prod = snap.data() as DbProduct;
+      if (prod.stock < totalQty) {
+        throw new Error(`Insufficient stock for ${prod.name}`);
+      }
+      tx.update(snap.ref, { stock: prod.stock - totalQty });
+    }
+
+    if (couponRef && couponSnap?.exists) {
+      tx.update(couponRef, { uses: FieldValue.increment(1) });
+    }
+
+    const persisted: DbOrder = {
+      ...order,
+      status: "Confirmed",
+      paymentStatus: "COD Pending",
+      stockDeducted: true,
+    };
+    tx.set(orderRef, persisted);
+
+    const actRef = db.collection(COLLECTIONS.adminActivity).doc();
+    tx.set(actRef, {
+      id: actRef.id,
+      title: `New COD Order ${persisted.id} confirmed`,
+      by: "COD Checkout",
+      time: "Just now",
+      dotColor: "bg-[#15803D]",
+      createdAtMs: Date.now(),
+    });
+
+    return persisted;
+  });
+}
+
 export async function confirmOrderAndDeductStock(params: {
   orderId: string;
   paymentId?: string;
@@ -168,25 +259,17 @@ export async function confirmOrderAndDeductStock(params: {
       items: (DbOrder["items"][number] & { productId?: string })[];
     };
 
-    const alreadyPaidOrConfirmed =
-      existing.status !== "Pending" || existing.paymentStatus === "Paid";
+    const isCancelled = existing.status === "Cancelled";
+    const alreadyDeducted = hasOrderStockDeducted(existing);
+    const shouldDeductNow = !alreadyDeducted && !isCancelled;
 
-    // Firestore requires all reads before any writes in a transaction
-    const qtyByProduct = new Map<string, number>();
+    const qtyByProduct = buildQtyByProduct(existing.items);
     const productSnaps = new Map<
       string,
       FirebaseFirestore.DocumentSnapshot<FirebaseFirestore.DocumentData>
     >();
 
-    if (!alreadyPaidOrConfirmed) {
-      for (const item of existing.items || []) {
-        if (item.productId) {
-          qtyByProduct.set(
-            item.productId,
-            (qtyByProduct.get(item.productId) ?? 0) + Number(item.qty || 0)
-          );
-        }
-      }
+    if (shouldDeductNow) {
       for (const productId of qtyByProduct.keys()) {
         const snap = await tx.get(
           db.collection(COLLECTIONS.products).doc(productId)
@@ -195,13 +278,15 @@ export async function confirmOrderAndDeductStock(params: {
       }
     }
 
-    const couponRef = params.couponCode
-      ? db.collection(COLLECTIONS.coupons).doc(params.couponCode)
+    const effectiveCoupon =
+      existing.discount > 0 ? existing.couponCode ?? params.couponCode ?? null : null;
+    const couponRef = effectiveCoupon
+      ? db.collection(COLLECTIONS.coupons).doc(effectiveCoupon)
       : null;
     const couponSnap =
-      !alreadyPaidOrConfirmed && couponRef ? await tx.get(couponRef) : null;
+      shouldDeductNow && couponRef ? await tx.get(couponRef) : null;
 
-    if (!alreadyPaidOrConfirmed) {
+    if (shouldDeductNow) {
       for (const [productId, totalQty] of qtyByProduct.entries()) {
         const snap = productSnaps.get(productId);
         if (snap?.exists) {
@@ -220,15 +305,20 @@ export async function confirmOrderAndDeductStock(params: {
 
     const nextPaymentId = params.paymentId ?? existing.razorpayPaymentId;
     const nextSignature = params.signature ?? existing.razorpaySignature;
+    // Preserve Packed/Dispatched/Delivered and do not resurrect Cancelled orders
+    const nextStatus: OrderRecord["status"] =
+      existing.status === "Pending" ? "Confirmed" : existing.status;
+    const nextStockDeducted = shouldDeductNow ? true : alreadyDeducted;
 
     tx.update(orderRef, {
-      status: "Confirmed",
+      status: nextStatus,
       paymentStatus: params.paymentStatus,
       razorpayPaymentId: nextPaymentId ?? null,
       razorpaySignature: nextSignature ?? null,
+      stockDeducted: nextStockDeducted,
     });
 
-    if (!alreadyPaidOrConfirmed) {
+    if (shouldDeductNow) {
       const actRef = db.collection(COLLECTIONS.adminActivity).doc();
       tx.set(actRef, {
         id: actRef.id,
@@ -242,10 +332,11 @@ export async function confirmOrderAndDeductStock(params: {
 
     return {
       ...existing,
-      status: "Confirmed",
+      status: nextStatus,
       paymentStatus: params.paymentStatus,
       razorpayPaymentId: nextPaymentId ?? undefined,
       razorpaySignature: nextSignature ?? null,
+      stockDeducted: nextStockDeducted,
     };
   });
 }
@@ -267,31 +358,19 @@ export async function updateOrderStatusWithInventory(params: {
       items: (DbOrder["items"][number] & { productId?: string })[];
     };
 
-    const wasStockDeducted =
-      existing.status !== "Pending" || existing.paymentStatus === "Paid";
-    const willCancel = params.status === "Cancelled";
-    const isCancellingActive =
-      wasStockDeducted && existing.status !== "Cancelled" && willCancel;
-    const isRestoringCancelled =
-      existing.status === "Cancelled" &&
-      !willCancel &&
-      params.status !== "Pending";
+    const wasStockDeducted = hasOrderStockDeducted(existing);
+    const shouldHoldStock =
+      params.status !== "Cancelled" && params.status !== "Pending";
+    const shouldRestoreStock = wasStockDeducted && !shouldHoldStock;
+    const shouldDeductStock = !wasStockDeducted && shouldHoldStock;
 
-    const qtyByProduct = new Map<string, number>();
+    const qtyByProduct = buildQtyByProduct(existing.items);
     const productSnaps = new Map<
       string,
       FirebaseFirestore.DocumentSnapshot<FirebaseFirestore.DocumentData>
     >();
 
-    if (isCancellingActive || isRestoringCancelled) {
-      for (const item of existing.items || []) {
-        if (item.productId) {
-          qtyByProduct.set(
-            item.productId,
-            (qtyByProduct.get(item.productId) ?? 0) + Number(item.qty || 0)
-          );
-        }
-      }
+    if (shouldRestoreStock || shouldDeductStock) {
       for (const productId of qtyByProduct.keys()) {
         const snap = await tx.get(
           db.collection(COLLECTIONS.products).doc(productId)
@@ -300,15 +379,17 @@ export async function updateOrderStatusWithInventory(params: {
       }
     }
 
-    const couponRef = existing.couponCode
-      ? db.collection(COLLECTIONS.coupons).doc(existing.couponCode)
+    const effectiveCoupon =
+      existing.discount > 0 && existing.couponCode ? existing.couponCode : null;
+    const couponRef = effectiveCoupon
+      ? db.collection(COLLECTIONS.coupons).doc(effectiveCoupon)
       : null;
     const couponSnap =
-      (isCancellingActive || isRestoringCancelled) && couponRef
+      (shouldRestoreStock || shouldDeductStock) && couponRef
         ? await tx.get(couponRef)
         : null;
 
-    if (isCancellingActive) {
+    if (shouldRestoreStock) {
       for (const [productId, totalQty] of qtyByProduct.entries()) {
         const snap = productSnaps.get(productId);
         if (snap?.exists) {
@@ -322,13 +403,13 @@ export async function updateOrderStatusWithInventory(params: {
           tx.update(couponRef, { uses: curUses - 1 });
         }
       }
-    } else if (isRestoringCancelled) {
+    } else if (shouldDeductStock) {
       for (const [productId, totalQty] of qtyByProduct.entries()) {
         const snap = productSnaps.get(productId);
         if (snap?.exists) {
           const prod = snap.data() as DbProduct;
           if (Number(prod.stock || 0) < totalQty) {
-            throw new Error(`Insufficient stock to restore ${prod.name}`);
+            throw new Error(`Insufficient stock for ${prod.name}`);
           }
           tx.update(snap.ref, { stock: Number(prod.stock || 0) - totalQty });
         }
@@ -338,12 +419,16 @@ export async function updateOrderStatusWithInventory(params: {
       }
     }
 
-    const patch: Record<string, unknown> = { status: params.status };
+    const patch: Record<string, unknown> = {
+      status: params.status,
+      stockDeducted: shouldHoldStock,
+    };
     if (params.trackingNumber !== undefined) {
       patch.trackingNumber = params.trackingNumber;
     }
     tx.update(orderRef, patch);
 
+    const willCancel = params.status === "Cancelled";
     const actRef = db.collection(COLLECTIONS.adminActivity).doc();
     tx.set(actRef, {
       id: actRef.id,
@@ -356,8 +441,12 @@ export async function updateOrderStatusWithInventory(params: {
 
     return {
       ...existing,
-      ...patch,
-      id: params.orderId,
+      status: params.status,
+      stockDeducted: shouldHoldStock,
+      trackingNumber:
+        params.trackingNumber !== undefined
+          ? params.trackingNumber
+          : existing.trackingNumber,
     } as DbOrder;
   });
 }

@@ -11,7 +11,7 @@ import { ProductCard } from "@/components/ProductCard";
 
 function ShopContent() {
   const searchParams = useSearchParams();
-  const initialCat = searchParams.get("category") as CategorySlug | null;
+  const urlCat = searchParams.get("category") as CategorySlug | null;
 
   const { products, categories } = useStore();
   const [search, setSearch] = useState("");
@@ -19,8 +19,21 @@ function ShopContent() {
     "featured"
   );
   // null means "all live categories selected" so newly added admin categories appear automatically
-  const [selectedCats, setSelectedCats] = useState<CategorySlug[] | null>(
-    initialCat ? [initialCat] : null
+  const [catSelection, setCatSelection] = useState<{
+    baseUrlCat: CategorySlug | null;
+    cats: CategorySlug[] | null;
+  }>(() => ({
+    baseUrlCat: urlCat,
+    cats: urlCat ? [urlCat] : null,
+  }));
+  const selectedCats = useMemo(
+    () =>
+      catSelection.baseUrlCat === urlCat
+        ? catSelection.cats
+        : urlCat
+          ? [urlCat]
+          : null,
+    [catSelection, urlCat]
   );
   const [pesoOnly, setPesoOnly] = useState(true);
   const [inStockOnly, setInStockOnly] = useState(false);
@@ -44,15 +57,16 @@ function ShopContent() {
 
   const toggleCategory = (slug: CategorySlug) => {
     setPage(1);
-    setSelectedCats((prev) => {
-      const current = prev ?? categories.map((c) => c.slug);
-      return current.includes(slug) ? current.filter((c) => c !== slug) : [...current, slug];
-    });
+    const current = selectedCats ?? categories.map((c) => c.slug);
+    const next = current.includes(slug)
+      ? current.filter((c) => c !== slug)
+      : [...current, slug];
+    setCatSelection({ baseUrlCat: urlCat, cats: next });
   };
 
   const resetFilters = () => {
     setSearch("");
-    setSelectedCats(null);
+    setCatSelection({ baseUrlCat: urlCat, cats: null });
     setPesoOnly(true);
     setInStockOnly(false);
     setMaxPrice(null);
@@ -82,6 +96,7 @@ function ShopContent() {
     if (sortBy === "price-asc") list = [...list].sort((a, b) => a.price - b.price);
     if (sortBy === "price-desc") list = [...list].sort((a, b) => b.price - a.price);
     if (sortBy === "featured") list = [...list].sort((a, b) => Number(b.featured) - Number(a.featured));
+    if (sortBy === "newest") list = [...list].reverse();
     return list;
   }, [products, effectiveSelectedCats, search, pesoOnly, inStockOnly, effectiveMaxPrice, sortBy]);
 
@@ -214,7 +229,10 @@ function ShopContent() {
                 id="filter-peso"
                 aria-label="PESO and Green Approved"
                 checked={pesoOnly}
-                onCheckedChange={(v) => setPesoOnly(Boolean(v))}
+                onCheckedChange={(v) => {
+                  setPage(1);
+                  setPesoOnly(Boolean(v));
+                }}
                 className="h-6 w-6 p-0.5 rounded-full border border-[#C8430A] flex items-center justify-center data-[state=checked]:bg-[#C8430A] text-white"
               >
                 <Checkbox.Indicator>
@@ -228,7 +246,10 @@ function ShopContent() {
                 id="filter-instock"
                 aria-label="In-Stock Only"
                 checked={inStockOnly}
-                onCheckedChange={(v) => setInStockOnly(Boolean(v))}
+                onCheckedChange={(v) => {
+                  setPage(1);
+                  setInStockOnly(Boolean(v));
+                }}
                 className="h-6 w-6 p-0.5 rounded-full border border-[#C8430A] flex items-center justify-center data-[state=checked]:bg-[#C8430A] text-white"
               >
                 <Checkbox.Indicator>

@@ -78,6 +78,12 @@ export default function AdminCouponsPage() {
   };
 
   const handleToggleOffer = async (next: boolean) => {
+    setOfferError(null);
+    if (next && !offerTitle.trim()) {
+      setOfferError("Please enter a Special Offer Headline before enabling the banner.");
+      return;
+    }
+    const previousEnabled = offerEnabled;
     setOfferDraft((d) => ({ ...d, specialOfferEnabled: next }));
     const res = await updateShowroom({
       specialOfferEnabled: next,
@@ -88,7 +94,12 @@ export default function AdminCouponsPage() {
       specialOfferCtaText: offerCtaText,
       specialOfferCtaLink: offerCtaLink,
     });
-    if (res.ok) setOfferDraft({});
+    if (res.ok) {
+      setOfferDraft({});
+    } else {
+      setOfferDraft((d) => ({ ...d, specialOfferEnabled: previousEnabled }));
+      setOfferError(res.error || "Failed to update offer banner status");
+    }
   };
 
   const handleSaveOffer = async (e: React.FormEvent) => {
@@ -253,7 +264,7 @@ export default function AdminCouponsPage() {
                   <input
                     id="offer-image-upload"
                     type="file"
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
                     onChange={handleOfferImageUpload}
                     className="sr-only"
                   />

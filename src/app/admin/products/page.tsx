@@ -117,15 +117,20 @@ export default function AdminProductsPage() {
   };
 
   const uploadImageFile = async (file: File): Promise<string | null> => {
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch("/api/upload", { method: "POST", body: fd });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.url) {
-      setFormError(data.error || "Image upload failed");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        setFormError(data.error || "Image upload failed");
+        return null;
+      }
+      return String(data.url);
+    } catch {
+      setFormError("Network error while uploading image");
       return null;
     }
-    return String(data.url);
   };
 
   const handlePrimaryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -133,33 +138,45 @@ export default function AdminProductsPage() {
     if (!file) return;
     setFormError(null);
     setUploading(true);
-    const url = await uploadImageFile(file);
-    setUploading(false);
-    e.target.value = "";
-    if (url) {
-      setEditing((prev) => ({ ...prev, imageUrl: url }));
-      showToast("Primary product image uploaded");
+    try {
+      const url = await uploadImageFile(file);
+      if (url) {
+        setEditing((prev) => ({ ...prev, imageUrl: url }));
+        showToast("Primary product image uploaded");
+      }
+    } finally {
+      setUploading(false);
+      e.target.value = "";
     }
   };
 
   const handleGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
+    const remainingSlots = Math.max(0, 4 - (editing.galleryImages?.length ?? 0));
+    if (remainingSlots === 0) {
+      showToast("Maximum 4 gallery images allowed");
+      e.target.value = "";
+      return;
+    }
     setFormError(null);
     setUploading(true);
-    const uploaded: string[] = [];
-    for (const file of files.slice(0, 4)) {
-      const url = await uploadImageFile(file);
-      if (url) uploaded.push(url);
-    }
-    setUploading(false);
-    e.target.value = "";
-    if (uploaded.length > 0) {
-      setEditing((prev) => ({
-        ...prev,
-        galleryImages: [...(prev.galleryImages ?? []), ...uploaded].slice(0, 4),
-      }));
-      showToast(`Uploaded ${uploaded.length} gallery image(s)`);
+    try {
+      const uploaded: string[] = [];
+      for (const file of files.slice(0, remainingSlots)) {
+        const url = await uploadImageFile(file);
+        if (url) uploaded.push(url);
+      }
+      if (uploaded.length > 0) {
+        setEditing((prev) => ({
+          ...prev,
+          galleryImages: [...(prev.galleryImages ?? []), ...uploaded].slice(0, 4),
+        }));
+        showToast(`Uploaded ${uploaded.length} gallery image(s)`);
+      }
+    } finally {
+      setUploading(false);
+      e.target.value = "";
     }
   };
 
@@ -510,7 +527,8 @@ export default function AdminProductsPage() {
                 type="button"
                 onClick={() => {
                   setIsNewMode(false);
-                  if (products[0]) setEditing(products[0]);
+                  setSelectedId(products[0]?.id ?? "");
+                  setDraftProduct(null);
                 }}
                 className="text-xs font-bold text-[#5C554E] hover:underline cursor-pointer"
               >
@@ -660,7 +678,7 @@ export default function AdminProductsPage() {
                   <input
                     id="prod-primary-upload"
                     type="file"
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
                     onChange={handlePrimaryUpload}
                     className="sr-only"
                   />
@@ -707,7 +725,7 @@ export default function AdminProductsPage() {
                   <input
                     id="prod-gallery-upload"
                     type="file"
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
                     multiple
                     onChange={handleGalleryUpload}
                     className="sr-only"
@@ -769,7 +787,13 @@ export default function AdminProductsPage() {
                   onChange={(e) => {
                     const pct = Math.min(95, Math.max(0, Number(e.target.value) || 0));
                     const nextPrice = Math.max(1, Math.round(editing.mrp * (1 - pct / 100)));
-                    setEditing({ ...editing, price: nextPrice });
+                    setEditing({
+                      ...editing,
+                      price: nextPrice,
+                      bulkTiers: (editing.bulkTiers ?? []).map((tier) =>
+                        tier.minQty === 1 ? { ...tier, unitPrice: nextPrice } : tier
+                      ),
+                    });
                   }}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
                 />
@@ -783,7 +807,16 @@ export default function AdminProductsPage() {
                   type="number"
                   min={1}
                   value={editing.price}
-                  onChange={(e) => setEditing({ ...editing, price: Number(e.target.value) })}
+                  onChange={(e) => {
+                    const nextPrice = Number(e.target.value);
+                    setEditing({
+                      ...editing,
+                      price: nextPrice,
+                      bulkTiers: (editing.bulkTiers ?? []).map((tier) =>
+                        tier.minQty === 1 ? { ...tier, unitPrice: nextPrice } : tier
+                      ),
+                    });
+                  }}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
                 />
               </div>

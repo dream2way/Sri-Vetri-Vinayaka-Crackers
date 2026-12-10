@@ -81,15 +81,35 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
       <aside className="lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-[#EEDCC9] p-5 flex flex-col justify-between shrink-0">
         <div>
-          <Link href="/admin" className="flex items-center gap-2.5 pb-5 border-b border-[#F3E5D5]">
-            <BrandLogo className="h-9 w-9" />
-            <div>
-              <p className="font-extrabold text-xs text-[#1F1D1B] leading-tight">
-                {showroom.brandName}
-              </p>
-              <p className="text-[11px] font-bold text-[#C8430A]">Admin Console</p>
+          <div className="flex items-center justify-between gap-2 pb-5 border-b border-[#F3E5D5]">
+            <Link href="/admin" className="flex items-center gap-2.5">
+              <BrandLogo className="h-9 w-9" />
+              <div>
+                <p className="font-extrabold text-xs text-[#1F1D1B] leading-tight">
+                  {showroom.brandName}
+                </p>
+                <p className="text-[11px] font-bold text-[#C8430A]">Admin Console</p>
+              </div>
+            </Link>
+            <div className="flex lg:hidden items-center gap-2">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#EEDCC9] px-2.5 py-1.5 text-[11px] font-bold text-[#C8430A]"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Store
+              </Link>
+              <button
+                type="button"
+                onClick={async () => {
+                  await logoutAdmin();
+                  router.push("/admin/login");
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#EEDCC9] px-2.5 py-1.5 text-[11px] font-bold text-[#5C554E] cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Sign Out
+              </button>
             </div>
-          </Link>
+          </div>
 
           <nav aria-label="Admin navigation" className="mt-4 flex lg:flex-col gap-1 overflow-x-auto pb-2 lg:pb-0">
             {ADMIN_NAV.map((item) => {

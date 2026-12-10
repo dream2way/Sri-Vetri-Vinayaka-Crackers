@@ -104,10 +104,16 @@ export async function PATCH(request: Request) {
     }
 
     const db = getDb();
-    const body = await request.json();
-    const code = String(body.code || "")
+    const body = await request.json().catch(() => null);
+    const code = String(body?.code || "")
       .trim()
       .toUpperCase();
+    if (!code) {
+      return NextResponse.json(
+        { error: "Coupon code is required" },
+        { status: 400 }
+      );
+    }
     const ref = db.collection(COLLECTIONS.coupons).doc(code);
     const snap = await ref.get();
     if (!snap.exists) {

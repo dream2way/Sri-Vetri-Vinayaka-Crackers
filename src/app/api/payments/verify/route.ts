@@ -15,12 +15,22 @@ export async function POST(request: Request) {
   try {
     await ensureDatabaseSeeded();
     const db = getDb();
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
 
-    const orderId = String(body.orderId || "");
-    const razorpayOrderId = String(body.razorpay_order_id || "");
+    const orderId = String(body.orderId || "").trim();
+    const razorpayOrderId = String(body.razorpay_order_id || "").trim();
     let razorpayPaymentId = String(body.razorpay_payment_id || "");
     let razorpaySignature = String(body.razorpay_signature || "");
+
+    if (!orderId || !razorpayOrderId) {
+      return NextResponse.json(
+        { error: "Order ID and Razorpay order ID are required" },
+        { status: 400 }
+      );
+    }
 
     const orderRef = db.collection(COLLECTIONS.orders).doc(orderId);
     const snap = await orderRef.get();
@@ -56,7 +66,9 @@ export async function POST(request: Request) {
     });
 
     if (!valid) {
-      await orderRef.update({ paymentStatus: "Failed" });
+      if (existing.status === "Pending" && existing.paymentStatus !== "Paid") {
+        await orderRef.update({ paymentStatus: "Failed" });
+      }
       return NextResponse.json(
         { error: "Invalid Razorpay payment signature" },
         { status: 400 }

@@ -684,6 +684,12 @@ export default function CheckoutPage() {
                   )}
                 </div>
 
+                {errorMsg && (
+                  <div className="rounded-xl bg-[#FEE2E2] text-[#991B1B] px-3.5 py-2.5 text-xs font-bold">
+                    {errorMsg}
+                  </div>
+                )}
+
                 <div className="space-y-2 pt-2">
                   <button
                     type="button"

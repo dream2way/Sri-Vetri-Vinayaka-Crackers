@@ -41,6 +41,7 @@ export interface DbOrder extends OrderRecord {
   userId: string | null;
   razorpaySignature?: string | null;
   couponCode?: string | null;
+  stockDeducted?: boolean;
   createdAtMs: number;
 }
 

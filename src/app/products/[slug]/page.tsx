@@ -58,6 +58,7 @@ export default function ProductDetailsPage({
   const revCity = revCityDraft ?? customerProfile.city;
   const [revRating, setRevRating] = useState(5);
   const [revComment, setRevComment] = useState("");
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   if (!product) {
     return (
@@ -104,21 +105,26 @@ export default function ProductDetailsPage({
   )}`;
 
   const handleBuyNow = () => {
-    addToCart(product.id, qty);
+    addToCart(product.id, qty, false);
     router.push("/checkout");
   };
 
   const handlePostReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!revComment.trim()) return;
-    const res = await addProductReview(product.id, {
-      author: revAuthor.trim() || "Verified Buyer",
-      city: revCity.trim() || "Tamil Nadu",
-      rating: revRating,
-      comment: revComment.trim(),
-      verified: true,
-    });
-    if (res.ok) setRevComment("");
+    if (!revComment.trim() || submittingReview) return;
+    setSubmittingReview(true);
+    try {
+      const res = await addProductReview(product.id, {
+        author: revAuthor.trim() || "Verified Buyer",
+        city: revCity.trim() || "Tamil Nadu",
+        rating: revRating,
+        comment: revComment.trim(),
+        verified: true,
+      });
+      if (res.ok) setRevComment("");
+    } finally {
+      setSubmittingReview(false);
+    }
   };
 
   return (
@@ -505,9 +511,10 @@ export default function ProductDetailsPage({
               />
               <button
                 type="submit"
-                className="w-full rounded-xl bg-[#C8430A] hover:bg-[#A83607] text-white font-bold text-xs py-2.5 cursor-pointer"
+                disabled={submittingReview}
+                className="w-full rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold text-xs py-2.5 cursor-pointer"
               >
-                Submit Review
+                {submittingReview ? "Submitting..." : "Submit Review"}
               </button>
             </form>
           </div>

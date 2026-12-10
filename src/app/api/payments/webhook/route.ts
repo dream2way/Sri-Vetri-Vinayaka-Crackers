@@ -51,6 +51,7 @@ export async function POST(request: Request) {
     }
 
     const orderDoc = snap.docs[0];
+    const orderData = orderDoc.data();
 
     if (
       payload.event === "payment.captured" ||
@@ -61,10 +62,14 @@ export async function POST(request: Request) {
         paymentId: rzpPaymentId,
         signature: signature ?? undefined,
         paymentStatus: "Paid",
-        couponCode: payment?.notes?.couponCode ?? null,
+        couponCode: orderData?.couponCode ?? payment?.notes?.couponCode ?? null,
         activityBy: "Razorpay Webhook",
       });
-    } else if (payload.event === "payment.failed") {
+    } else if (
+      payload.event === "payment.failed" &&
+      orderData?.status === "Pending" &&
+      orderData?.paymentStatus !== "Paid"
+    ) {
       await orderDoc.ref.update({ paymentStatus: "Failed" });
     }
 

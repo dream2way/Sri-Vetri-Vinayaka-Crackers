@@ -12,6 +12,7 @@ export default function AdminCategoriesPage() {
   const { categories, products, saveCategory, deleteCategory } = useStore();
   const variants = ["gold", "crimson", "terracotta", "emerald", "indigo", "amber"] as const;
 
+  const [editingCat, setEditingCat] = useState<Category | null>(null);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
@@ -22,6 +23,7 @@ export default function AdminCategoriesPage() {
 
   const handleEditSelect = (cat: Category) => {
     setErrorMsg(null);
+    setEditingCat(cat);
     setName(cat.name);
     setSlug(cat.slug);
     setSlugTouched(true);
@@ -29,29 +31,54 @@ export default function AdminCategoriesPage() {
     setStartingPrice(cat.startingPrice);
   };
 
+  const resetCategoryForm = () => {
+    setEditingCat(null);
+    setName("");
+    setSlug("");
+    setSlugTouched(false);
+    setDescription("");
+    setStartingPrice(199);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSaving(true);
+    const resolvedSlug = (
+      editingCat?.slug ||
+      slug.trim() ||
+      name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")
+    ) as CategorySlug;
     const res = await saveCategory({
       name: name.trim(),
-      slug: (slug.trim() || name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")) as CategorySlug,
-      shortName: name.trim(),
-      ctaLabel: `Explore ${name.trim()}`,
+      slug: resolvedSlug,
+      shortName: editingCat?.shortName || name.trim(),
+      ctaLabel: editingCat?.ctaLabel || `Explore ${name.trim()}`,
+      accentBg: editingCat?.accentBg,
+      accentBadge: editingCat?.accentBadge,
       description: description.trim() || `${name.trim()} fireworks collection.`,
       startingPrice,
-      productCount: products.filter((p) => p.categorySlug === slug.trim()).length,
+      productCount: products.filter((p) => p.categorySlug === resolvedSlug).length,
     });
     setSaving(false);
     if (!res.ok) {
       setErrorMsg(res.error || "Failed to save category");
       return;
     }
-    setName("");
-    setSlug("");
-    setSlugTouched(false);
-    setDescription("");
-    setStartingPrice(199);
+    resetCategoryForm();
+  };
+
+  const handleDeleteCategory = async (cat: Category) => {
+    if (!window.confirm(`Delete category "${cat.name}"? This cannot be undone.`)) {
+      return;
+    }
+    setErrorMsg(null);
+    const res = await deleteCategory(cat.slug);
+    if (!res.ok) {
+      setErrorMsg(res.error || "Failed to delete category");
+    } else if (editingCat?.slug === cat.slug) {
+      resetCategoryForm();
+    }
   };
 
   return (
@@ -110,7 +137,7 @@ export default function AdminCategoriesPage() {
                     <button
                       type="button"
                       aria-label={`Delete ${cat.name}`}
-                      onClick={() => void deleteCategory(cat.slug)}
+                      onClick={() => void handleDeleteCategory(cat)}
                       className="text-[#8C8278] hover:text-[#991B1B] cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -126,7 +153,20 @@ export default function AdminCategoriesPage() {
           onSubmit={handleSave}
           className="bg-white rounded-2xl border border-[#EEDCC9] p-6 max-w-2xl space-y-4"
         >
-          <h2 className="font-extrabold text-base text-[#1F1D1B]">Add / Edit Category</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-extrabold text-base text-[#1F1D1B]">
+              {editingCat ? `Edit Category: ${editingCat.name}` : "Add New Category"}
+            </h2>
+            {editingCat && (
+              <button
+                type="button"
+                onClick={resetCategoryForm}
+                className="text-xs font-bold text-[#5C554E] hover:underline cursor-pointer"
+              >
+                New Category
+              </button>
+            )}
+          </div>
           {errorMsg && (
             <div className="rounded-xl bg-[#FEE2E2] text-[#991B1B] px-3 py-2 text-xs font-bold">
               {errorMsg}
@@ -164,13 +204,17 @@ export default function AdminCategoriesPage() {
               <input
                 id="cat-slug"
                 required
+                readOnly={Boolean(editingCat)}
+                aria-readonly={Boolean(editingCat)}
                 value={slug}
                 onChange={(e) => {
                   setSlugTouched(true);
                   setSlug(e.target.value);
                 }}
                 placeholder="sky-shots"
-                className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
+                className={`w-full rounded-xl border border-[#EEDCC9] px-3 py-2 text-xs ${
+                  editingCat ? "bg-[#FFF7EE]/60 text-[#5C554E] cursor-not-allowed" : "bg-[#FFF7EE]"
+                }`}
               />
             </div>
             <div>

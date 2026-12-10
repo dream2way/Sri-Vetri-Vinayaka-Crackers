@@ -93,6 +93,7 @@ export interface BootstrapPayload {
 export interface MutationResult {
   ok: boolean;
   error?: string;
+  enquiry?: EnquiryRecord;
 }
 
 export interface AppStoreState {
@@ -133,7 +134,7 @@ export interface AppStoreState {
   showToast: (msg: string) => void;
   trackWhatsappClick: () => void;
 
-  addToCart: (productId: string, qty?: number) => void;
+  addToCart: (productId: string, qty?: number, openDrawer?: boolean) => void;
   updateCartQty: (productId: string, qty: number) => void;
   removeFromCart: (productId: string) => void;
   clearCart: () => void;
@@ -261,55 +262,83 @@ export const useAppStore = create<AppStoreState>()(
       },
 
       applyBootstrap: (data) => {
-        set((s) => ({
-          bootstrapped: true,
-          products: data.products ?? s.products,
-          categories: data.categories ?? s.categories,
-          coupons: data.coupons ?? s.coupons,
-          showroom: data.showroom
-            ? {
-                brandName: data.showroom.brandName,
-                shortName: data.showroom.shortName,
-                address: data.showroom.address,
-                phone: data.showroom.phone,
-                whatsappNumber: data.showroom.whatsappNumber,
-                email: data.showroom.email,
-                hours: data.showroom.hours,
-                gstin: data.showroom.gstin,
-                pesoLicense: data.showroom.pesoLicense,
-                specialOfferEnabled: Boolean(data.showroom.specialOfferEnabled),
-                specialOfferBadge: data.showroom.specialOfferBadge || "Limited Festive Offer",
-                specialOfferTitle: data.showroom.specialOfferTitle || "Diwali Mega Combo Offer",
-                specialOfferSubtitle:
-                  data.showroom.specialOfferSubtitle ||
-                  "Save up to 40% on Sivakasi Family Gift Boxes & Sparkler Combos.",
-                specialOfferImageUrl: data.showroom.specialOfferImageUrl || "",
-                specialOfferCtaText: data.showroom.specialOfferCtaText || "Shop Offer Now",
-                specialOfferCtaLink: data.showroom.specialOfferCtaLink || "/shop",
-              }
-            : s.showroom,
-          whatsappClicks: data.showroom?.whatsappClicks ?? s.whatsappClicks,
-          customerLoggedIn: data.session?.role === "CUSTOMER",
-          adminLoggedIn: data.session?.role === "ADMIN",
-          adminEmail: data.session?.role === "ADMIN" ? data.session.email : "",
-          customerProfile: data.session?.role === "CUSTOMER" && data.customerProfile
-            ? data.customerProfile
-            : {
-                name: "",
-                email: "",
-                phone: "",
-                city: "",
-                whatsappConsent: true,
-                offerAlerts: true,
-              },
-          addresses: data.session?.role === "CUSTOMER" ? data.addresses ?? [] : [],
-          savedLists: data.session?.role === "CUSTOMER" ? data.savedLists ?? [] : [],
-          orders: data.session ? data.orders ?? [] : [],
-          enquiries: data.session ? data.enquiries ?? [] : [],
-          customers: data.session?.role === "ADMIN" ? data.customers ?? [] : [],
-          adminActivity:
-            data.session?.role === "ADMIN" ? data.adminActivity ?? [] : [],
-        }));
+        set((s) => {
+          const nextProducts = data.products ?? s.products;
+          const publishedMap = new Map(
+            nextProducts.filter((p) => p.status === "Published").map((p) => [p.id, p])
+          );
+          const reconciledCart = data.products
+            ? s.cartItems
+                .map((ci) => {
+                  const prod = publishedMap.get(ci.productId);
+                  if (!prod || prod.stock <= 0) return null;
+                  return {
+                    productId: ci.productId,
+                    quantity: Math.min(ci.quantity, prod.stock),
+                  };
+                })
+                .filter((ci): ci is { productId: string; quantity: number } => ci !== null)
+            : s.cartItems;
+          const reconciledEnquiryIds = data.products
+            ? s.enquiryIds.filter((id) => publishedMap.has(id))
+            : s.enquiryIds;
+
+          return {
+            bootstrapped: true,
+            products: nextProducts,
+            categories: data.categories ?? s.categories,
+            coupons: data.coupons ?? s.coupons,
+            cartItems: reconciledCart,
+            enquiryIds: reconciledEnquiryIds,
+            showroom: data.showroom
+              ? {
+                  brandName: data.showroom.brandName,
+                  shortName: data.showroom.shortName,
+                  address: data.showroom.address,
+                  phone: data.showroom.phone,
+                  whatsappNumber: data.showroom.whatsappNumber,
+                  email: data.showroom.email,
+                  hours: data.showroom.hours,
+                  gstin: data.showroom.gstin,
+                  pesoLicense: data.showroom.pesoLicense,
+                  specialOfferEnabled: Boolean(data.showroom.specialOfferEnabled),
+                  specialOfferBadge:
+                    data.showroom.specialOfferBadge ?? "Limited Festive Offer",
+                  specialOfferTitle:
+                    data.showroom.specialOfferTitle ?? "Diwali Mega Combo Offer",
+                  specialOfferSubtitle:
+                    data.showroom.specialOfferSubtitle ??
+                    "Save up to 40% on Sivakasi Family Gift Boxes & Sparkler Combos.",
+                  specialOfferImageUrl: data.showroom.specialOfferImageUrl ?? "",
+                  specialOfferCtaText:
+                    data.showroom.specialOfferCtaText ?? "Shop Offer Now",
+                  specialOfferCtaLink: data.showroom.specialOfferCtaLink ?? "/shop",
+                }
+              : s.showroom,
+            whatsappClicks: data.showroom?.whatsappClicks ?? s.whatsappClicks,
+            customerLoggedIn: data.session?.role === "CUSTOMER",
+            adminLoggedIn: data.session?.role === "ADMIN",
+            adminEmail: data.session?.role === "ADMIN" ? data.session.email : "",
+            customerProfile:
+              data.session?.role === "CUSTOMER" && data.customerProfile
+                ? data.customerProfile
+                : {
+                    name: "",
+                    email: "",
+                    phone: "",
+                    city: "",
+                    whatsappConsent: true,
+                    offerAlerts: true,
+                  },
+            addresses: data.session?.role === "CUSTOMER" ? data.addresses ?? [] : [],
+            savedLists: data.session?.role === "CUSTOMER" ? data.savedLists ?? [] : [],
+            orders: data.session ? data.orders ?? [] : [],
+            enquiries: data.session ? data.enquiries ?? [] : [],
+            customers: data.session?.role === "ADMIN" ? data.customers ?? [] : [],
+            adminActivity:
+              data.session?.role === "ADMIN" ? data.adminActivity ?? [] : [],
+          };
+        });
       },
 
       setCartOpen: (open) => set({ cartOpen: open }),
@@ -328,7 +357,7 @@ export const useAppStore = create<AppStoreState>()(
         void apiJson("/api/settings", "POST");
       },
 
-      addToCart: (productId, qty = 1) => {
+      addToCart: (productId, qty = 1, openDrawer = true) => {
         const product = get().products.find((p) => p.id === productId);
         if (!product || product.stock <= 0) {
           get().showToast("This item is currently out of stock");
@@ -342,7 +371,7 @@ export const useAppStore = create<AppStoreState>()(
           const cartItems = existing
             ? s.cartItems.map((i) => (i.productId === productId ? { ...i, quantity: nextQty } : i))
             : [...s.cartItems, { productId, quantity: nextQty }];
-          return { cartItems, cartOpen: true };
+          return { cartItems, cartOpen: openDrawer ? true : s.cartOpen };
         });
         get().showToast(`Added "${product.name}" to cart`);
       },
@@ -566,7 +595,7 @@ export const useAppStore = create<AppStoreState>()(
           return { ok: false, error: res.error };
         }
         set((s) => ({ enquiries: [res.data!.enquiry, ...s.enquiries] }));
-        return { ok: true };
+        return { ok: true, enquiry: res.data.enquiry };
       },
 
       updateEnquiryStatus: async (id, status, staffNote) => {

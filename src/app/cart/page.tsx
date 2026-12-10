@@ -22,7 +22,7 @@ export default function CartPage() {
   } = useStore();
 
   const [couponInput, setCouponInput] = useState("");
-  const [couponMsg, setCouponMsg] = useState<string | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
 
   const activeCouponObj = coupons.find((c) => c.code === appliedCoupon);
   const pinInfo = checkPincodeServiceability(pincode);
@@ -33,7 +33,7 @@ export default function CartPage() {
   const handleApplyCoupon = (e: React.FormEvent) => {
     e.preventDefault();
     const res = applyCoupon(couponInput);
-    setCouponMsg(res.message);
+    setCouponError(res.ok ? null : res.message);
   };
 
   return (
@@ -168,15 +168,32 @@ export default function CartPage() {
                 </button>
               </div>
               {appliedCoupon && (
-                <div className="flex items-center justify-between rounded-lg bg-[#DCFCE7] text-[#15803D] px-3 py-1.5 text-xs font-semibold">
-                  <span>Applied: {appliedCoupon}</span>
-                  <button type="button" onClick={removeCoupon} className="underline">
+                <div
+                  className={`flex items-center justify-between rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                    totals.discount > 0
+                      ? "bg-[#DCFCE7] text-[#15803D]"
+                      : "bg-[#FEF3C7] text-[#92400E]"
+                  }`}
+                >
+                  <span>
+                    {totals.discount > 0
+                      ? `Applied: ${appliedCoupon}`
+                      : `${appliedCoupon} inactive (check min order or eligible items)`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      removeCoupon();
+                      setCouponError(null);
+                    }}
+                    className="underline cursor-pointer"
+                  >
                     Remove
                   </button>
                 </div>
               )}
-              {couponMsg && !appliedCoupon && (
-                <p className="text-[11px] text-[#991B1B]">{couponMsg}</p>
+              {couponError && (
+                <p className="text-[11px] text-[#991B1B]">{couponError}</p>
               )}
             </form>
 

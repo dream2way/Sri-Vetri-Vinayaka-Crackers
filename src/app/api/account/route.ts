@@ -17,14 +17,42 @@ export async function PATCH(request: Request) {
 
     const db = getDb();
     const userRef = db.collection(COLLECTIONS.users).doc(session.userId);
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
 
     const patch: Record<string, unknown> = {};
     if (body.name !== undefined) patch.name = String(body.name);
     if (body.phone !== undefined) {
       const nextPhone = String(body.phone).trim();
+      const normalized = normalizeIndianPhone(nextPhone);
+      if (normalized.length >= 10) {
+        const dupSnap = await db
+          .collection(COLLECTIONS.users)
+          .where("phoneNormalized", "==", normalized)
+          .get();
+        if (dupSnap.docs.some((d) => d.id !== session.userId)) {
+          return NextResponse.json(
+            { error: "This mobile number is already linked to another account." },
+            { status: 409 }
+          );
+        }
+      }
+      if (nextPhone) {
+        const exactSnap = await db
+          .collection(COLLECTIONS.users)
+          .where("phone", "==", nextPhone)
+          .get();
+        if (exactSnap.docs.some((d) => d.id !== session.userId)) {
+          return NextResponse.json(
+            { error: "This mobile number is already linked to another account." },
+            { status: 409 }
+          );
+        }
+      }
       patch.phone = nextPhone;
-      patch.phoneNormalized = normalizeIndianPhone(nextPhone);
+      patch.phoneNormalized = normalized;
     }
     if (body.city !== undefined) patch.city = String(body.city);
     if (body.whatsappConsent !== undefined) {
@@ -32,6 +60,13 @@ export async function PATCH(request: Request) {
     }
     if (body.offerAlerts !== undefined) {
       patch.offerAlerts = Boolean(body.offerAlerts);
+    }
+
+    if (Object.keys(patch).length === 0) {
+      return NextResponse.json(
+        { error: "No valid profile fields provided" },
+        { status: 400 }
+      );
     }
 
     await userRef.update(patch);

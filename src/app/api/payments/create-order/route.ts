@@ -7,7 +7,7 @@ import { serializeOrder, type DbOrder } from "@/lib/serializers";
 import { createRazorpayOrder, getRazorpayConfig } from "@/lib/razorpay";
 import {
   priceOrderItemsFromDb,
-  confirmOrderAndDeductStock,
+  createCodOrderWithStock,
 } from "@/lib/order-service";
 import { checkPincodeServiceability } from "@/lib/utils";
 import type { OrderRecord } from "@/data/store";
@@ -27,7 +27,20 @@ export async function POST(request: Request) {
     await ensureDatabaseSeeded();
     const db = getDb();
     const session = await getSessionUser();
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
+
+    const ALLOWED_PAYMENT_METHODS = new Set<OrderRecord["paymentMethod"]>([
+      "UPI",
+      "Card",
+      "Net Banking",
+      "Cash on Delivery",
+    ]);
+    const paymentMethod = ALLOWED_PAYMENT_METHODS.has(body.paymentMethod)
+      ? (body.paymentMethod as OrderRecord["paymentMethod"])
+      : "UPI";
 
     const lineRequests = Array.isArray(body.items) ? body.items : [];
     if (lineRequests.length === 0) {
@@ -49,7 +62,7 @@ export async function POST(request: Request) {
     });
 
     const isPickup = body.deliveryMode === "pickup";
-    const isCod = body.paymentMethod === "Cash on Delivery";
+    const isCod = paymentMethod === "Cash on Delivery";
     const deliveryAddress = String(body.address || "").trim();
     const pincodeStr = isPickup ? "626123" : String(body.pincode || "").trim();
     if (!isPickup) {
@@ -101,7 +114,7 @@ export async function POST(request: Request) {
     const gwOrder = isCod
       ? null
       : await createRazorpayOrder({
-          amountPaise: pricing.total * 100,
+          amountPaise: Math.round(pricing.total * 100),
           receipt: orderId,
           notes: {
             customerName,
@@ -124,11 +137,10 @@ export async function POST(request: Request) {
         ? deliveryAddress || "Sivakasi Showroom Pickup"
         : deliveryAddress,
       pincode: pincodeStr,
-      paymentMethod: String(
-        body.paymentMethod || "UPI"
-      ) as OrderRecord["paymentMethod"],
+      paymentMethod,
       paymentStatus: isCod ? "COD Pending" : "Awaiting Gateway",
       status: "Pending",
+      stockDeducted: false,
       razorpayOrderId: gwOrder?.id ?? undefined,
       gatewayMode: isCod ? "COD" : gwOrder?.mode ?? cfg.mode,
       couponCode: pricing.validCouponCode,
@@ -141,21 +153,17 @@ export async function POST(request: Request) {
       createdAtMs: Date.now(),
     };
 
-    await db.collection(COLLECTIONS.orders).doc(orderId).set(created);
-    await grantOrderAccessCookie(created.id);
-
     if (isCod) {
-      const confirmed = await confirmOrderAndDeductStock({
-        orderId: created.id,
-        paymentStatus: "COD Pending",
-        couponCode: pricing.validCouponCode,
-        activityBy: "COD Checkout",
-      });
+      const confirmed = await createCodOrderWithStock(created);
+      await grantOrderAccessCookie(confirmed.id);
       return NextResponse.json({
         cod: true,
         order: serializeOrder(confirmed),
       });
     }
+
+    await db.collection(COLLECTIONS.orders).doc(orderId).set(created);
+    await grantOrderAccessCookie(created.id);
 
     return NextResponse.json({
       cod: false,

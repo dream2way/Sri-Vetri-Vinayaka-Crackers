@@ -4,6 +4,7 @@ import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { serializeEnquiry, type DbEnquiry } from "@/lib/serializers";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { normalizeIndianPhone } from "@/lib/utils";
 
 export async function POST(request: Request) {
   try {
@@ -15,21 +16,24 @@ export async function POST(request: Request) {
 
     await ensureDatabaseSeeded();
     const db = getDb();
-    const body = await request.json();
-    const id = String(
-      body.id || `SVV-ENQ-${crypto.randomInt(2050, 9999)}`
-    );
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
+    const id = `SVV-ENQ-${crypto.randomInt(100000, 999999)}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
     const date = new Date().toLocaleDateString("en-GB", {
       day: "2-digit",
       month: "short",
       year: "numeric",
     });
 
-    const created: DbEnquiry = {
+    const phoneStr = String(body.phone || "").trim();
+    const created: DbEnquiry & { phoneNormalized?: string } = {
       id,
       date,
       customerName: String(body.customerName || "Guest Customer"),
-      phone: String(body.phone || ""),
+      phone: phoneStr,
+      phoneNormalized: normalizeIndianPhone(phoneStr),
       city: String(body.city || "Sivakasi"),
       channel: body.channel === "WhatsApp" ? "WhatsApp" : "Web Form",
       status: "New",
@@ -42,7 +46,7 @@ export async function POST(request: Request) {
       createdAtMs: Date.now(),
     };
 
-    await db.collection(COLLECTIONS.enquiries).doc(id).set(created);
+    await db.collection(COLLECTIONS.enquiries).doc(id).create(created);
     await logAdminActivity({
       title: `New Enquiry ${created.id} from ${created.customerName}`,
       by: created.channel,

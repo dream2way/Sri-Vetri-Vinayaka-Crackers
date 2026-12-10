@@ -7,8 +7,13 @@ import type { ShowroomConfig } from "@/store/useAppStore";
 
 export default function AdminSettingsPage() {
   const { showroom, updateShowroom, showToast, adminEmail } = useStore();
-  const [gwInfo, setGwInfo] = useState<{ configured: boolean; mode: string }>({
+  const [gwInfo, setGwInfo] = useState<{
+    configured: boolean;
+    demoAllowed?: boolean;
+    mode: string;
+  }>({
     configured: false,
+    demoAllowed: false,
     mode: "DEMO",
   });
   const [currentPassword, setCurrentPassword] = useState("");
@@ -21,7 +26,13 @@ export default function AdminSettingsPage() {
     fetch("/api/payments/create-order")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d) setGwInfo({ configured: Boolean(d.configured), mode: d.mode });
+        if (d) {
+          setGwInfo({
+            configured: Boolean(d.configured),
+            demoAllowed: Boolean(d.demoAllowed),
+            mode: d.mode,
+          });
+        }
       })
       .catch(() => {});
   }, []);
@@ -217,7 +228,11 @@ export default function AdminSettingsPage() {
                   : "bg-[#FEF3C7] text-[#92400E]"
               }`}
             >
-              {gwInfo.configured ? `Active (${gwInfo.mode})` : "Demo Sandbox Mode"}
+              {gwInfo.configured
+                ? `Active (${gwInfo.mode})`
+                : gwInfo.demoAllowed
+                  ? "Demo Sandbox Mode"
+                  : "Gateway Not Configured (COD Only)"}
             </span>
           </div>
           <p className="text-xs text-[#5C554E] leading-relaxed">

@@ -79,6 +79,8 @@ export default function CustomerAccountPage() {
   const [newLine, setNewLine] = useState("");
   const [newCity, setNewCity] = useState("");
   const [newPin, setNewPin] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingAddress, setSavingAddress] = useState(false);
 
   const wishlistedProducts = products.filter(
     (p) => p.status === "Published" && wishlistIds.includes(p.id)
@@ -86,31 +88,42 @@ export default function CustomerAccountPage() {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await updateCustomerProfile({
-      name: profileName,
-      phone: profilePhone,
-      city: profileCity,
-    });
-    if (res.ok) setProfileDraft({});
+    if (savingProfile) return;
+    setSavingProfile(true);
+    try {
+      const res = await updateCustomerProfile({
+        name: profileName,
+        phone: profilePhone,
+        city: profileCity,
+      });
+      if (res.ok) setProfileDraft({});
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const handleAddAddress = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newLine.trim() || !newCity.trim()) return;
-    const res = await addAddress({
-      label: newLabel.trim() || "Home",
-      name: customerProfile.name,
-      line: newLine.trim(),
-      city: newCity.trim(),
-      pincode: newPin.trim() || "625001",
-      phone: customerProfile.phone,
-      isDefault: addresses.length === 0,
-    });
-    if (res.ok) {
-      setNewLabel("");
-      setNewLine("");
-      setNewCity("");
-      setNewPin("");
+    if (!newLine.trim() || !newCity.trim() || savingAddress) return;
+    setSavingAddress(true);
+    try {
+      const res = await addAddress({
+        label: newLabel.trim() || "Home",
+        name: customerProfile.name,
+        line: newLine.trim(),
+        city: newCity.trim(),
+        pincode: newPin.trim() || "625001",
+        phone: customerProfile.phone,
+        isDefault: addresses.length === 0,
+      });
+      if (res.ok) {
+        setNewLabel("");
+        setNewLine("");
+        setNewCity("");
+        setNewPin("");
+      }
+    } finally {
+      setSavingAddress(false);
     }
   };
 
@@ -168,15 +181,35 @@ export default function CustomerAccountPage() {
 
       <aside className="lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-[#EEDCC9] p-5 flex flex-col justify-between shrink-0">
         <div>
-          <Link href="/" className="flex items-center gap-2.5 pb-5 border-b border-[#F3E5D5]">
-            <BrandLogo className="h-9 w-9" />
-            <div>
-              <p className="font-extrabold text-xs text-[#1F1D1B] leading-tight">
-                {showroom.brandName}
-              </p>
-              <p className="text-[11px] text-[#5C554E]">Customer Panel</p>
+          <div className="flex items-center justify-between gap-2 pb-5 border-b border-[#F3E5D5]">
+            <Link href="/" className="flex items-center gap-2.5">
+              <BrandLogo className="h-9 w-9" />
+              <div>
+                <p className="font-extrabold text-xs text-[#1F1D1B] leading-tight">
+                  {showroom.brandName}
+                </p>
+                <p className="text-[11px] text-[#5C554E]">Customer Panel</p>
+              </div>
+            </Link>
+            <div className="flex lg:hidden items-center gap-2">
+              <Link
+                href="/shop"
+                className="rounded-lg border border-[#EEDCC9] px-2.5 py-1.5 text-[11px] font-bold text-[#C8430A]"
+              >
+                Shop
+              </Link>
+              <button
+                type="button"
+                onClick={async () => {
+                  await logoutCustomer();
+                  router.push("/login");
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#EEDCC9] px-2.5 py-1.5 text-[11px] font-bold text-[#5C554E] cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Sign Out
+              </button>
             </div>
-          </Link>
+          </div>
 
           <nav aria-label="Account navigation" className="mt-4 flex lg:flex-col gap-1 overflow-x-auto pb-2 lg:pb-0">
             {SIDEBAR_ITEMS.map((item) => {
@@ -362,6 +395,12 @@ export default function CustomerAccountPage() {
                     <div className="pt-2">
                       <span className="inline-flex items-center rounded-full bg-[#B91C1C]/10 px-3 py-1 text-xs font-bold text-[#B91C1C]">
                         Order Cancelled
+                      </span>
+                    </div>
+                  ) : ord.status === "Pending" ? (
+                    <div className="pt-2">
+                      <span className="inline-flex items-center rounded-full bg-[#FEF3C7] px-3 py-1 text-xs font-bold text-[#92400E]">
+                        Awaiting Payment Confirmation
                       </span>
                     </div>
                   ) : (
@@ -578,9 +617,10 @@ export default function CustomerAccountPage() {
               </div>
               <button
                 type="submit"
-                className="rounded-xl bg-[#C8430A] text-white font-bold text-xs px-5 py-2.5 cursor-pointer"
+                disabled={savingAddress}
+                className="rounded-xl bg-[#C8430A] disabled:opacity-50 text-white font-bold text-xs px-5 py-2.5 cursor-pointer"
               >
-                Save Address
+                {savingAddress ? "Saving..." : "Save Address"}
               </button>
             </form>
           </div>
@@ -637,9 +677,10 @@ export default function CustomerAccountPage() {
             </div>
             <button
               type="submit"
-              className="rounded-xl bg-[#C8430A] text-white font-bold text-xs px-5 py-2.5 cursor-pointer"
+              disabled={savingProfile}
+              className="rounded-xl bg-[#C8430A] disabled:opacity-50 text-white font-bold text-xs px-5 py-2.5 cursor-pointer"
             >
-              Save Profile
+              {savingProfile ? "Saving..." : "Save Profile"}
             </button>
           </form>
         )}

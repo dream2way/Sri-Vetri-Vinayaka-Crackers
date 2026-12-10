@@ -48,6 +48,7 @@ export default function BulkEnquiryPage() {
   const [consent, setConsent] = useState(true);
   const [listName, setListName] = useState("");
   const [submittedId, setSubmittedId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const itemsText =
     selectedProducts.length > 0
@@ -71,30 +72,36 @@ ${notes ? `Notes: ${notes}` : ""}
 
   const handleSubmitEnquiry = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!consent || selectedProducts.length === 0 || !phone.trim()) return;
-    const id = generateEnquiryId();
-    const res = await addEnquiry({
-      id,
-      date: new Date().toLocaleDateString("en-GB", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      }),
-      customerName: fullName.trim() || "Guest Customer",
-      phone: phone.trim(),
-      city: city || "Sivakasi",
-      channel: "Web Form",
-      status: "New",
-      itemsSummary: `${selectedProducts.length} Items (${selectedProducts
-        .map((p) => p.categoryName)
-        .slice(0, 2)
-        .join(", ")})`,
-      itemNames: selectedProducts.map((p) => p.name),
-      notes: notes || "Bulk enquiry submitted from website.",
-    });
-    if (!res.ok) return;
-    setSubmittedId(id);
-    showToast(`Enquiry ${id} submitted to showroom!`);
+    if (!consent || selectedProducts.length === 0 || !phone.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      const tempId = generateEnquiryId();
+      const res = await addEnquiry({
+        id: tempId,
+        date: new Date().toLocaleDateString("en-GB", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }),
+        customerName: fullName.trim() || "Guest Customer",
+        phone: phone.trim(),
+        city: city || "Sivakasi",
+        channel: "Web Form",
+        status: "New",
+        itemsSummary: `${selectedProducts.length} Items (${selectedProducts
+          .map((p) => p.categoryName)
+          .slice(0, 2)
+          .join(", ")})`,
+        itemNames: selectedProducts.map((p) => p.name),
+        notes: notes || "Bulk enquiry submitted from website.",
+      });
+      if (!res.ok) return;
+      const finalId = res.enquiry?.id ?? tempId;
+      setSubmittedId(finalId);
+      showToast(`Enquiry ${finalId} submitted to showroom!`);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -349,10 +356,11 @@ ${notes ? `Notes: ${notes}` : ""}
             </a>
             <button
               type="submit"
-              disabled={!consent || selectedProducts.length === 0}
+              disabled={submitting || !consent || selectedProducts.length === 0}
               className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold text-xs py-3.5 cursor-pointer"
             >
-              <Send className="w-4 h-4" /> SUBMIT ENQUIRY TO SHOP
+              <Send className="w-4 h-4" />{" "}
+              {submitting ? "SUBMITTING..." : "SUBMIT ENQUIRY TO SHOP"}
             </button>
           </div>
         </form>
