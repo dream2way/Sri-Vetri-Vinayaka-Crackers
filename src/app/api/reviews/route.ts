@@ -1,10 +1,20 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
+import type { DbProduct } from "@/lib/serializers";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
+    const limited = enforceRateLimit(request, "reviews:create", {
+      limit: 15,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (limited) return limited;
+
     await ensureDatabaseSeeded();
+    const db = getDb();
     const body = await request.json();
     const productId = String(body.productId || "");
     const author = String(body.author || "Verified Buyer").trim();
@@ -13,12 +23,10 @@ export async function POST(request: Request) {
     const comment = String(body.comment || "").trim();
 
     if (!productId || !comment) {
-      return NextResponse.json({ error: "Product and comment are required" }, { status: 400 });
-    }
-
-    const product = await prisma.product.findUnique({ where: { id: productId } });
-    if (!product) {
-      return NextResponse.json({ error: "Product not found" }, { status: 404 });
+      return NextResponse.json(
+        { error: "Product and comment are required" },
+        { status: 400 }
+      );
     }
 
     const date = new Date().toLocaleDateString("en-GB", {
@@ -27,23 +35,51 @@ export async function POST(request: Request) {
       year: "numeric",
     });
 
-    const review = await prisma.productReview.create({
-      data: { productId, author, city, rating, date, comment, verified: true },
+    const review = {
+      id: `rev-${crypto.randomUUID().slice(0, 8)}`,
+      author,
+      city,
+      rating,
+      date,
+      comment,
+      verified: true,
+    };
+
+    const productRef = db.collection(COLLECTIONS.products).doc(productId);
+    const result = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(productRef);
+      if (!snap.exists) return null;
+
+      const product = snap.data() as DbProduct;
+      const prevCount = Number(product.reviewCount || 0);
+      const prevRating = Number(product.rating || 4.8);
+      const nextCount = prevCount + 1;
+      const nextRating = Number(
+        ((prevRating * prevCount + rating) / nextCount).toFixed(1)
+      );
+      const existingReviews = Array.isArray(product.reviews)
+        ? product.reviews
+        : [];
+
+      tx.update(productRef, {
+        reviews: [review, ...existingReviews],
+        reviewCount: nextCount,
+        rating: nextRating,
+      });
+
+      return { review, rating: nextRating, reviewCount: nextCount };
     });
 
-    const nextCount = product.reviewCount + 1;
-    const nextRating = Number(
-      ((product.rating * product.reviewCount + rating) / nextCount).toFixed(1)
-    );
+    if (!result) {
+      return NextResponse.json({ error: "Product not found" }, { status: 404 });
+    }
 
-    await prisma.product.update({
-      where: { id: productId },
-      data: { reviewCount: nextCount, rating: nextRating },
-    });
-
-    return NextResponse.json({ review, rating: nextRating, reviewCount: nextCount });
+    return NextResponse.json(result);
   } catch (err) {
     console.error("Create review error:", err);
-    return NextResponse.json({ error: "Failed to submit review" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to submit review" },
+      { status: 500 }
+    );
   }
 }

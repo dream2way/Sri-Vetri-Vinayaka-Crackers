@@ -11,8 +11,8 @@ export default function AdminLoginPage() {
   const router = useRouter();
   const { showroom, refreshBootstrap, showToast } = useStore();
   const [showPass, setShowPass] = useState(false);
-  const [email, setEmail] = useState("admin@srivetrivinayakacrackers.in");
-  const [password, setPassword] = useState("SvvAdmin@2026");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -85,6 +85,7 @@ export default function AdminLoginPage() {
                 required
                 type="email"
                 autoComplete="email"
+                placeholder="admin@yourdomain.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"

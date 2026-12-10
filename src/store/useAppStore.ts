@@ -6,9 +6,6 @@ import {
   PRODUCTS,
   CATEGORIES,
   SHOWROOM,
-  INITIAL_ORDERS,
-  INITIAL_ENQUIRIES,
-  INITIAL_CUSTOMERS,
   INITIAL_COUPONS,
   type Product,
   type ProductReview,
@@ -211,26 +208,23 @@ export const useAppStore = create<AppStoreState>()(
       products: PRODUCTS,
       categories: CATEGORIES,
       showroom: SHOWROOM,
-      cartItems: [
-        { productId: "prod-1", quantity: 2 },
-        { productId: "prod-5", quantity: 1 },
-      ],
-      enquiryIds: ["prod-1", "prod-2", "prod-5"],
-      wishlistIds: ["prod-2", "prod-9"],
+      cartItems: [],
+      enquiryIds: [],
+      wishlistIds: [],
       savedLists: [],
-      orders: INITIAL_ORDERS,
-      enquiries: INITIAL_ENQUIRIES,
-      customers: INITIAL_CUSTOMERS,
+      orders: [],
+      enquiries: [],
+      customers: [],
       coupons: INITIAL_COUPONS,
       adminActivity: [],
-      whatsappClicks: 1245,
+      whatsappClicks: 0,
 
       customerLoggedIn: false,
       customerProfile: {
-        name: "Karthik Subramanian",
-        email: "karthik@example.com",
-        phone: "+91 98765 43210",
-        city: "Madurai",
+        name: "",
+        email: "",
+        phone: "",
+        city: "",
         whatsappConsent: true,
         offerAlerts: true,
       },
@@ -291,14 +285,23 @@ export const useAppStore = create<AppStoreState>()(
           customerLoggedIn: data.session?.role === "CUSTOMER",
           adminLoggedIn: data.session?.role === "ADMIN",
           adminEmail: data.session?.role === "ADMIN" ? data.session.email : "",
-          customerProfile: data.customerProfile ?? s.customerProfile,
-          addresses: data.addresses ?? s.addresses,
-          savedLists: data.savedLists ?? s.savedLists,
-          orders: data.session ? data.orders ?? [] : s.orders,
-          enquiries: data.session ? data.enquiries ?? [] : s.enquiries,
-          customers: data.session?.role === "ADMIN" ? data.customers ?? [] : s.customers,
+          customerProfile: data.session?.role === "CUSTOMER" && data.customerProfile
+            ? data.customerProfile
+            : {
+                name: "",
+                email: "",
+                phone: "",
+                city: "",
+                whatsappConsent: true,
+                offerAlerts: true,
+              },
+          addresses: data.session?.role === "CUSTOMER" ? data.addresses ?? [] : [],
+          savedLists: data.session?.role === "CUSTOMER" ? data.savedLists ?? [] : [],
+          orders: data.session ? data.orders ?? [] : [],
+          enquiries: data.session ? data.enquiries ?? [] : [],
+          customers: data.session?.role === "ADMIN" ? data.customers ?? [] : [],
           adminActivity:
-            data.session?.role === "ADMIN" ? data.adminActivity ?? [] : s.adminActivity,
+            data.session?.role === "ADMIN" ? data.adminActivity ?? [] : [],
         }));
       },
 
@@ -670,7 +673,21 @@ export const useAppStore = create<AppStoreState>()(
 
       logoutCustomer: async () => {
         await apiJson("/api/auth/customer", "DELETE");
-        set({ customerLoggedIn: false, addresses: [], savedLists: [] });
+        set({
+          customerLoggedIn: false,
+          customerProfile: {
+            name: "",
+            email: "",
+            phone: "",
+            city: "",
+            whatsappConsent: true,
+            offerAlerts: true,
+          },
+          addresses: [],
+          savedLists: [],
+          orders: [],
+          enquiries: [],
+        });
         get().showToast("Signed out");
       },
 
@@ -707,7 +724,14 @@ export const useAppStore = create<AppStoreState>()(
 
       logoutAdmin: async () => {
         await apiJson("/api/auth/admin", "DELETE");
-        set({ adminLoggedIn: false, adminEmail: "" });
+        set({
+          adminLoggedIn: false,
+          adminEmail: "",
+          orders: [],
+          enquiries: [],
+          customers: [],
+          adminActivity: [],
+        });
       },
     }),
     {

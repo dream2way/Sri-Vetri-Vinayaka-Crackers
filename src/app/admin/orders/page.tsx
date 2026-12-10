@@ -45,11 +45,11 @@ export default function AdminOrdersPage() {
   } | null>(null);
 
   const nextStatus: OrderRecord["status"] =
-    draft?.id === selected?.id && draft.status !== undefined
+    draft && selected && draft.id === selected.id && draft.status !== undefined
       ? draft.status
       : (selected?.status ?? "Confirmed");
   const tracking =
-    draft?.id === selected?.id && draft.tracking !== undefined
+    draft && selected && draft.id === selected.id && draft.tracking !== undefined
       ? draft.tracking
       : (selected?.trackingNumber ?? "");
 

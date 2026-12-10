@@ -42,11 +42,11 @@ export default function AdminEnquiriesPage() {
   } | null>(null);
 
   const nextStatus: EnquiryRecord["status"] =
-    draft?.id === selected?.id && draft.status !== undefined
+    draft && selected && draft.id === selected.id && draft.status !== undefined
       ? draft.status
       : (selected?.status ?? "New");
   const staffNote =
-    draft?.id === selected?.id && draft.staffNote !== undefined
+    draft && selected && draft.id === selected.id && draft.staffNote !== undefined
       ? draft.staffNote
       : (selected?.staffNote ?? "");
 

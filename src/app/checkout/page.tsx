@@ -70,15 +70,21 @@ export default function CheckoutPage() {
   const [name, setName] = useState(defaultAddr?.name ?? customerProfile.name);
   const [phone, setPhone] = useState(defaultAddr?.phone ?? customerProfile.phone);
   const [email, setEmail] = useState(customerProfile.email);
-  const [address, setAddress] = useState(defaultAddr?.line ?? "18 West Masi Street");
+  const [address, setAddress] = useState(defaultAddr?.line ?? "");
   const [city, setCity] = useState(defaultAddr?.city ?? customerProfile.city);
   const [pincode, setPincode] = useState(defaultAddr?.pincode ?? savedPincode);
   const [slot, setSlot] = useState("Morning (9 AM – 1 PM)");
-  const [paymentMethod, setPaymentMethod] = useState<OrderRecord["paymentMethod"]>("UPI");
-  const [upiId, setUpiId] = useState("karthik@okaxis");
+  const [paymentMethod, setPaymentMethod] =
+    useState<OrderRecord["paymentMethod"]>("Cash on Delivery");
+  const [upiId, setUpiId] = useState("");
 
-  const [gatewayStatus, setGatewayStatus] = useState<{ configured: boolean; mode: string }>({
+  const [gatewayStatus, setGatewayStatus] = useState<{
+    configured: boolean;
+    demoAllowed: boolean;
+    mode: string;
+  }>({
     configured: false,
+    demoAllowed: false,
     mode: "DEMO",
   });
   const [submitting, setSubmitting] = useState(false);
@@ -89,7 +95,16 @@ export default function CheckoutPage() {
     fetch("/api/payments/create-order")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d) setGatewayStatus({ configured: Boolean(d.configured), mode: d.mode });
+        if (d) {
+          const configured = Boolean(d.configured);
+          const demoAllowed = Boolean(d.demoAllowed);
+          setGatewayStatus({ configured, demoAllowed, mode: d.mode });
+          if (configured || demoAllowed) {
+            setPaymentMethod("UPI");
+          } else {
+            setPaymentMethod("Cash on Delivery");
+          }
+        }
       })
       .catch(() => {});
   }, []);
@@ -257,7 +272,9 @@ export default function CheckoutPage() {
           <ShieldCheck className="w-3.5 h-3.5" />
           {gatewayStatus.configured
             ? `Razorpay (${gatewayStatus.mode}) + GST Invoice`
-            : "Signed Sandbox Payment Gateway + GST Invoice"}
+            : gatewayStatus.demoAllowed
+              ? "Signed Sandbox Payment Gateway + GST Invoice"
+              : "Pay on Pickup / Cash on Delivery + GST Invoice"}
         </span>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F1D1B] mt-2">
           Complete Your Festive Order
@@ -439,14 +456,34 @@ export default function CheckoutPage() {
           </div>
 
           <div className="bg-white rounded-2xl border border-[#EEDCC9] p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-extrabold text-base text-[#1F1D1B]">
                 2. Payment Method
               </h2>
-              <span className="rounded-full bg-[#DCFCE7] text-[#15803D] px-2.5 py-0.5 text-[11px] font-bold">
-                {gatewayStatus.configured ? "Razorpay Live SDK" : "HMAC Signed Demo Gateway"}
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  gatewayStatus.configured
+                    ? "bg-[#DCFCE7] text-[#15803D]"
+                    : "bg-[#FEF3C7] text-[#92400E]"
+                }`}
+              >
+                {gatewayStatus.configured
+                  ? "Razorpay Live SDK"
+                  : gatewayStatus.demoAllowed
+                    ? "HMAC Signed Demo Gateway"
+                    : "COD / Pickup Active (Online Payment Soon)"}
               </span>
             </div>
+
+            {!gatewayStatus.configured && !gatewayStatus.demoAllowed && (
+              <p className="rounded-xl bg-[#FFF7EE] border border-[#EEDCC9] px-3.5 py-2.5 text-xs text-[#5C554E]">
+                Online UPI, Card, and Net Banking payments are being activated. Please place your order via{" "}
+                <strong className="text-[#1F1D1B]">Pay on Pickup / COD</strong> or submit a{" "}
+                <Link href="/enquiry" className="font-bold text-[#C8430A] hover:underline">
+                  Bulk Enquiry
+                </Link>.
+              </p>
+            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
@@ -454,21 +491,35 @@ export default function CheckoutPage() {
                 { id: "Card", label: "Credit / Debit", icon: CreditCard },
                 { id: "Net Banking", label: "Net Banking", icon: Landmark },
                 { id: "Cash on Delivery", label: "Pay on Pickup / COD", icon: Banknote },
-              ].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setPaymentMethod(m.id as OrderRecord["paymentMethod"])}
-                  className={`rounded-2xl border p-3.5 flex flex-col items-center gap-1.5 text-xs font-bold cursor-pointer ${
-                    paymentMethod === m.id
-                      ? "border-[#C8430A] bg-[#FEECE2]/60 text-[#C8430A]"
-                      : "border-[#EEDCC9] text-[#1F1D1B]"
-                  }`}
-                >
-                  <m.icon className="w-5 h-5" />
-                  <span>{m.label}</span>
-                </button>
-              ))}
+              ].map((m) => {
+                const onlineDisabled =
+                  m.id !== "Cash on Delivery" &&
+                  !gatewayStatus.configured &&
+                  !gatewayStatus.demoAllowed;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={onlineDisabled}
+                    onClick={() => setPaymentMethod(m.id as OrderRecord["paymentMethod"])}
+                    className={`rounded-2xl border p-3.5 flex flex-col items-center gap-1.5 text-xs font-bold ${
+                      onlineDisabled
+                        ? "border-[#F3E5D5] bg-[#FDF4EA]/60 text-[#8C8278] opacity-60 cursor-not-allowed"
+                        : paymentMethod === m.id
+                          ? "border-[#C8430A] bg-[#FEECE2]/60 text-[#C8430A] cursor-pointer"
+                          : "border-[#EEDCC9] text-[#1F1D1B] cursor-pointer"
+                    }`}
+                  >
+                    <m.icon className="w-5 h-5" />
+                    <span>{m.label}</span>
+                    {onlineDisabled && (
+                      <span className="text-[10px] font-semibold text-[#92400E]">
+                        Coming Soon
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
             {paymentMethod === "UPI" && (

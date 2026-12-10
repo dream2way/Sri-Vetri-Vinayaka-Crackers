@@ -1,25 +1,38 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { getSessionUser } from "@/lib/auth";
+import type { DbUser } from "@/lib/serializers";
 
 export async function PATCH(request: Request) {
   try {
     const session = await getSessionUser();
     if (!session || session.role !== "CUSTOMER") {
-      return NextResponse.json({ error: "Customer sign-in required" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Customer sign-in required" },
+        { status: 401 }
+      );
     }
+
+    const db = getDb();
+    const userRef = db.collection(COLLECTIONS.users).doc(session.userId);
     const body = await request.json();
-    const updated = await prisma.user.update({
-      where: { id: session.userId },
-      data: {
-        name: body.name !== undefined ? String(body.name) : undefined,
-        phone: body.phone !== undefined ? String(body.phone) : undefined,
-        city: body.city !== undefined ? String(body.city) : undefined,
-        whatsappConsent:
-          body.whatsappConsent !== undefined ? Boolean(body.whatsappConsent) : undefined,
-        offerAlerts: body.offerAlerts !== undefined ? Boolean(body.offerAlerts) : undefined,
-      },
-    });
+
+    const patch: Record<string, unknown> = {};
+    if (body.name !== undefined) patch.name = String(body.name);
+    if (body.phone !== undefined) patch.phone = String(body.phone);
+    if (body.city !== undefined) patch.city = String(body.city);
+    if (body.whatsappConsent !== undefined) {
+      patch.whatsappConsent = Boolean(body.whatsappConsent);
+    }
+    if (body.offerAlerts !== undefined) {
+      patch.offerAlerts = Boolean(body.offerAlerts);
+    }
+
+    await userRef.update(patch);
+    const updatedSnap = await userRef.get();
+    const updated = updatedSnap.data() as DbUser;
+
     return NextResponse.json({
       profile: {
         name: updated.name,
@@ -32,7 +45,10 @@ export async function PATCH(request: Request) {
     });
   } catch (err) {
     console.error("Update profile error:", err);
-    return NextResponse.json({ error: "Failed to update profile" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to update profile" },
+      { status: 500 }
+    );
   }
 }
 
@@ -40,72 +56,100 @@ export async function POST(request: Request) {
   try {
     const session = await getSessionUser();
     if (!session || session.role !== "CUSTOMER") {
-      return NextResponse.json({ error: "Customer sign-in required" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Customer sign-in required" },
+        { status: 401 }
+      );
     }
+
+    const db = getDb();
+    const userRef = db.collection(COLLECTIONS.users).doc(session.userId);
     const body = await request.json();
 
     if (body.action === "add_address") {
-      const addr = body.address;
-      if (addr.isDefault) {
-        await prisma.address.updateMany({
-          where: { userId: session.userId },
-          data: { isDefault: false },
-        });
-      }
-      const created = await prisma.address.create({
-        data: {
-          userId: session.userId,
-          label: String(addr.label || "Home"),
-          name: String(addr.name || session.name),
-          line: String(addr.line || ""),
-          city: String(addr.city || ""),
-          pincode: String(addr.pincode || ""),
-          phone: String(addr.phone || ""),
-          isDefault: Boolean(addr.isDefault),
-        },
+      const addr = body.address ?? {};
+      const newAddress = {
+        id: `addr-${crypto.randomUUID().slice(0, 8)}`,
+        label: String(addr.label || "Home"),
+        name: String(addr.name || session.name),
+        line: String(addr.line || ""),
+        city: String(addr.city || ""),
+        pincode: String(addr.pincode || ""),
+        phone: String(addr.phone || ""),
+        isDefault: Boolean(addr.isDefault),
+      };
+
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(userRef);
+        const user = (snap.data() as DbUser | undefined) ?? { addresses: [] };
+        const existing = Array.isArray(user.addresses) ? user.addresses : [];
+        const nextAddresses = newAddress.isDefault
+          ? existing.map((a) => ({ ...a, isDefault: false }))
+          : existing;
+        tx.update(userRef, { addresses: [...nextAddresses, newAddress] });
       });
-      return NextResponse.json({ address: created });
+
+      return NextResponse.json({ address: newAddress });
     }
 
     if (body.action === "set_default_address") {
-      await prisma.address.updateMany({
-        where: { userId: session.userId },
-        data: { isDefault: false },
+      const targetId = String(body.id || "");
+      const found = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(userRef);
+        const user = snap.data() as DbUser | undefined;
+        const existing = Array.isArray(user?.addresses) ? user.addresses : [];
+        if (!existing.some((a) => a.id === targetId)) return false;
+        tx.update(userRef, {
+          addresses: existing.map((a) => ({
+            ...a,
+            isDefault: a.id === targetId,
+          })),
+        });
+        return true;
       });
-      await prisma.address.update({
-        where: { id: String(body.id) },
-        data: { isDefault: true },
-      });
+
+      if (!found) {
+        return NextResponse.json(
+          { error: "Address not found" },
+          { status: 404 }
+        );
+      }
       return NextResponse.json({ ok: true });
     }
 
     if (body.action === "save_list") {
-      const created = await prisma.savedEnquiryList.create({
-        data: {
-          userId: session.userId,
-          name: String(body.name || "Saved Festive List"),
-          date: new Date().toLocaleDateString("en-GB", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-          }),
-          productIdsJson: JSON.stringify(Array.isArray(body.productIds) ? body.productIds : []),
-        },
+      const newList = {
+        id: `list-${crypto.randomUUID().slice(0, 8)}`,
+        name: String(body.name || "Saved Festive List"),
+        date: new Date().toLocaleDateString("en-GB", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }),
+        productIds: Array.isArray(body.productIds)
+          ? body.productIds.map(String)
+          : [],
+      };
+
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(userRef);
+        const user = snap.data() as DbUser | undefined;
+        const existing = Array.isArray(user?.savedLists)
+          ? user.savedLists
+          : [];
+        tx.update(userRef, { savedLists: [newList, ...existing] });
       });
-      return NextResponse.json({
-        list: {
-          id: created.id,
-          name: created.name,
-          date: created.date,
-          productIds: JSON.parse(created.productIdsJson),
-        },
-      });
+
+      return NextResponse.json({ list: newList });
     }
 
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   } catch (err) {
     console.error("Account POST error:", err);
-    return NextResponse.json({ error: "Account action failed" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Account action failed" },
+      { status: 500 }
+    );
   }
 }
 
@@ -113,18 +157,38 @@ export async function DELETE(request: Request) {
   try {
     const session = await getSessionUser();
     if (!session || session.role !== "CUSTOMER") {
-      return NextResponse.json({ error: "Customer sign-in required" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Customer sign-in required" },
+        { status: 401 }
+      );
     }
+
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("addressId");
-    if (!id) return NextResponse.json({ error: "addressId required" }, { status: 400 });
+    if (!id) {
+      return NextResponse.json(
+        { error: "addressId required" },
+        { status: 400 }
+      );
+    }
 
-    await prisma.address.deleteMany({
-      where: { id, userId: session.userId },
+    const db = getDb();
+    const userRef = db.collection(COLLECTIONS.users).doc(session.userId);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(userRef);
+      const user = snap.data() as DbUser | undefined;
+      const existing = Array.isArray(user?.addresses) ? user.addresses : [];
+      tx.update(userRef, {
+        addresses: existing.filter((a) => a.id !== id),
+      });
     });
+
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("Delete address error:", err);
-    return NextResponse.json({ error: "Failed to delete address" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to delete address" },
+      { status: 500 }
+    );
   }
 }

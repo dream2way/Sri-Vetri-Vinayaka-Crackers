@@ -1,51 +1,90 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
-import { hashPassword, verifyPassword, setSessionCookie, clearSessionCookie } from "@/lib/auth";
+import { enforceRateLimit } from "@/lib/rate-limit";
+import {
+  hashPassword,
+  verifyPassword,
+  setSessionCookie,
+  clearSessionCookie,
+} from "@/lib/auth";
+import type { DbUser } from "@/lib/serializers";
 
 export async function POST(request: Request) {
   try {
+    const limited = enforceRateLimit(request, "auth:customer", {
+      limit: 20,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (limited) return limited;
+
     await ensureDatabaseSeeded();
+    const db = getDb();
     const body = await request.json();
     const mode = body.mode === "register" ? "register" : "signin";
     const identifier = String(body.identifier || body.email || "").trim();
     const password = String(body.password || "");
 
     if (!identifier || !password) {
-      return NextResponse.json({ error: "Email/mobile and password are required" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Email/mobile and password are required" },
+        { status: 400 }
+      );
     }
 
     if (mode === "register") {
+      if (password.length < 6) {
+        return NextResponse.json(
+          { error: "Password must be at least 6 characters" },
+          { status: 400 }
+        );
+      }
+
       const name = String(body.name || "").trim();
       const city = String(body.city || "Sivakasi").trim();
       const isPhone = /^\+?\d[\d\s-]{6,}$/.test(identifier);
       const email = isPhone
         ? `${identifier.replace(/\D/g, "")}@customer.svv.in`
         : identifier.toLowerCase();
-      const phone = isPhone ? identifier : String(body.phone || "+91 98765 43210").trim();
+      const phone = isPhone
+        ? identifier
+        : String(body.phone || "").trim();
 
-      const existing = await prisma.user.findUnique({ where: { email } });
-      if (existing) {
-        return NextResponse.json({ error: "An account with this email already exists" }, { status: 409 });
+      const existingSnap = await db
+        .collection(COLLECTIONS.users)
+        .where("email", "==", email)
+        .limit(1)
+        .get();
+      if (!existingSnap.empty) {
+        return NextResponse.json(
+          { error: "An account with this email already exists" },
+          { status: 409 }
+        );
       }
 
-      const created = await prisma.user.create({
-        data: {
-          name: name || "Festive Customer",
-          email,
-          phone,
-          city,
-          passwordHash: hashPassword(password),
-          role: "CUSTOMER",
-          whatsappConsent: true,
-          offerAlerts: true,
-          joinedDate: new Date().toLocaleDateString("en-GB", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-          }),
-        },
-      });
+      const id = `CUS-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      const created: DbUser = {
+        id,
+        name: name || "Festive Customer",
+        email,
+        phone,
+        city,
+        passwordHash: hashPassword(password),
+        role: "CUSTOMER",
+        whatsappConsent: true,
+        offerAlerts: true,
+        joinedDate: new Date().toLocaleDateString("en-GB", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }),
+        createdAtMs: Date.now(),
+        addresses: [],
+        savedLists: [],
+      };
+
+      await db.collection(COLLECTIONS.users).doc(id).set(created);
 
       await setSessionCookie({
         userId: created.id,
@@ -68,16 +107,34 @@ export async function POST(request: Request) {
     }
 
     // Sign in by email or phone
-    const user = await prisma.user.findFirst({
-      where: {
-        role: "CUSTOMER",
-        OR: [{ email: identifier.toLowerCase() }, { phone: identifier }],
-      },
-    });
+    const byEmail = await db
+      .collection(COLLECTIONS.users)
+      .where("email", "==", identifier.toLowerCase())
+      .limit(1)
+      .get();
 
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    let user: DbUser | null = byEmail.empty
+      ? null
+      : (byEmail.docs[0].data() as DbUser);
+
+    if (!user) {
+      const byPhone = await db
+        .collection(COLLECTIONS.users)
+        .where("phone", "==", identifier)
+        .limit(1)
+        .get();
+      if (!byPhone.empty) {
+        user = byPhone.docs[0].data() as DbUser;
+      }
+    }
+
+    if (
+      !user ||
+      user.role !== "CUSTOMER" ||
+      !verifyPassword(password, user.passwordHash)
+    ) {
       return NextResponse.json(
-        { error: "Invalid credentials. Demo password: Festive@2026" },
+        { error: "Invalid email/mobile or password" },
         { status: 401 }
       );
     }
@@ -102,7 +159,10 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     console.error("Customer auth error:", err);
-    return NextResponse.json({ error: "Authentication failed" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Authentication failed" },
+      { status: 500 }
+    );
   }
 }
 

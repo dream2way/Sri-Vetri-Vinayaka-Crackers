@@ -2,8 +2,23 @@ import crypto from "node:crypto";
 import { cookies, headers } from "next/headers";
 
 const COOKIE_NAME = "svv_session";
-const SECRET =
-  process.env.AUTH_SECRET || "svv-crackers-sivakasi-2026-hmac-secret-key";
+const LEGACY_INSECURE_SECRET = "svv-crackers-sivakasi-2026-hmac-secret-key";
+
+export function getAuthSecret(): string {
+  const secret = (process.env.AUTH_SECRET || "").trim();
+  if (secret && secret !== LEGACY_INSECURE_SECRET) {
+    return secret;
+  }
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PHASE !== "phase-production-build"
+  ) {
+    throw new Error(
+      "AUTH_SECRET environment variable must be set to a strong unique secret in production."
+    );
+  }
+  return secret || LEGACY_INSECURE_SECRET;
+}
 
 export interface SessionPayload {
   userId: string;
@@ -29,7 +44,10 @@ export function verifyPassword(password: string, stored: string): boolean {
 }
 
 function sign(payloadB64: string): string {
-  return crypto.createHmac("sha256", SECRET).update(payloadB64).digest("base64url");
+  return crypto
+    .createHmac("sha256", getAuthSecret())
+    .update(payloadB64)
+    .digest("base64url");
 }
 
 export function createSessionToken(

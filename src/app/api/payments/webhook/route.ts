@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { verifyRazorpayWebhookSignature } from "@/lib/razorpay";
 import { confirmOrderAndDeductStock } from "@/lib/order-service";
@@ -11,7 +11,10 @@ export async function POST(request: Request) {
     const signature = request.headers.get("x-razorpay-signature");
 
     if (!verifyRazorpayWebhookSignature(rawBody, signature)) {
-      return NextResponse.json({ error: "Invalid webhook signature" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Invalid webhook signature" },
+        { status: 401 }
+      );
     }
 
     const payload = JSON.parse(rawBody) as {
@@ -36,16 +39,25 @@ export async function POST(request: Request) {
       return NextResponse.json({ received: true, ignored: true });
     }
 
-    const dbOrder = await prisma.order.findFirst({
-      where: { razorpayOrderId: rzpOrderId },
-    });
-    if (!dbOrder) {
+    const db = getDb();
+    const snap = await db
+      .collection(COLLECTIONS.orders)
+      .where("razorpayOrderId", "==", rzpOrderId)
+      .limit(1)
+      .get();
+
+    if (snap.empty) {
       return NextResponse.json({ received: true, unknownOrder: true });
     }
 
-    if (payload.event === "payment.captured" || payload.event === "order.paid") {
+    const orderDoc = snap.docs[0];
+
+    if (
+      payload.event === "payment.captured" ||
+      payload.event === "order.paid"
+    ) {
       await confirmOrderAndDeductStock({
-        orderId: dbOrder.id,
+        orderId: orderDoc.id,
         paymentId: rzpPaymentId,
         signature: signature ?? undefined,
         paymentStatus: "Paid",
@@ -53,15 +65,15 @@ export async function POST(request: Request) {
         activityBy: "Razorpay Webhook",
       });
     } else if (payload.event === "payment.failed") {
-      await prisma.order.update({
-        where: { id: dbOrder.id },
-        data: { paymentStatus: "Failed" },
-      });
+      await orderDoc.ref.update({ paymentStatus: "Failed" });
     }
 
     return NextResponse.json({ received: true, event: payload.event });
   } catch (err) {
     console.error("Webhook error:", err);
-    return NextResponse.json({ error: "Webhook processing failed" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Webhook processing failed" },
+      { status: 500 }
+    );
   }
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { getSessionUser } from "@/lib/auth";
 
 export async function DELETE(
@@ -9,13 +9,20 @@ export async function DELETE(
   try {
     const session = await getSessionUser();
     if (!session || session.role !== "ADMIN") {
-      return NextResponse.json({ error: "Admin authorization required" }, { status: 403 });
+      return NextResponse.json(
+        { error: "Admin authorization required" },
+        { status: 403 }
+      );
     }
     const { id } = await params;
-    await prisma.product.delete({ where: { id } });
+    const db = getDb();
+    await db.collection(COLLECTIONS.products).doc(id).delete();
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("Delete product error:", err);
-    return NextResponse.json({ error: "Failed to delete product" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to delete product" },
+      { status: 500 }
+    );
   }
 }

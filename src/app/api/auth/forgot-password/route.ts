@@ -1,13 +1,13 @@
 import crypto from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
-import { hashPassword } from "@/lib/auth";
+import { getAuthSecret, hashPassword } from "@/lib/auth";
+import { enforceRateLimit } from "@/lib/rate-limit";
+import type { DbUser } from "@/lib/serializers";
 
 const RESET_COOKIE = "svv_pwd_reset";
-const SECRET =
-  process.env.AUTH_SECRET || "svv-crackers-sivakasi-2026-hmac-secret-key";
 
 interface ResetTokenPayload {
   userId: string;
@@ -16,7 +16,10 @@ interface ResetTokenPayload {
 }
 
 function signPayload(b64: string): string {
-  return crypto.createHmac("sha256", SECRET).update(b64).digest("base64url");
+  return crypto
+    .createHmac("sha256", getAuthSecret())
+    .update(b64)
+    .digest("base64url");
 }
 
 function encodeResetToken(payload: ResetTokenPayload): string {
@@ -46,11 +49,28 @@ function decodeResetToken(token: string | undefined): ResetTokenPayload | null {
 
 export async function POST(request: Request) {
   try {
+    const limited = enforceRateLimit(request, "auth:forgot-password", {
+      limit: 5,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (limited) return limited;
+
     await ensureDatabaseSeeded();
+    const db = getDb();
     const body = await request.json();
     const action = body.action === "reset" ? "reset" : "request";
 
     if (action === "request") {
+      if (process.env.ALLOW_DEMO_RESET_CODE !== "true") {
+        return NextResponse.json(
+          {
+            error:
+              "Automated password reset OTP delivery is not enabled yet. Please contact showroom support to reset your password.",
+          },
+          { status: 503 }
+        );
+      }
+
       const identifier = String(body.identifier || "").trim();
       if (!identifier) {
         return NextResponse.json(
@@ -59,14 +79,27 @@ export async function POST(request: Request) {
         );
       }
 
-      const user = await prisma.user.findFirst({
-        where: {
-          role: "CUSTOMER",
-          OR: [{ email: identifier.toLowerCase() }, { phone: identifier }],
-        },
-      });
+      const byEmail = await db
+        .collection(COLLECTIONS.users)
+        .where("email", "==", identifier.toLowerCase())
+        .limit(1)
+        .get();
+      let user: DbUser | null = byEmail.empty
+        ? null
+        : (byEmail.docs[0].data() as DbUser);
 
       if (!user) {
+        const byPhone = await db
+          .collection(COLLECTIONS.users)
+          .where("phone", "==", identifier)
+          .limit(1)
+          .get();
+        if (!byPhone.empty) {
+          user = byPhone.docs[0].data() as DbUser;
+        }
+      }
+
+      if (!user || user.role !== "CUSTOMER") {
         return NextResponse.json(
           { error: "No customer account found for that email or mobile number" },
           { status: 404 }
@@ -81,11 +114,14 @@ export async function POST(request: Request) {
       });
 
       const cookieStore = await cookies();
+      const hdrs = await headers();
+      const isHttps = hdrs.get("x-forwarded-proto") === "https";
       cookieStore.set(RESET_COOKIE, token, {
         httpOnly: true,
         sameSite: "lax",
         path: "/",
         maxAge: 600,
+        secure: isHttps,
       });
 
       return NextResponse.json({
@@ -98,7 +134,10 @@ export async function POST(request: Request) {
     const newPassword = String(body.newPassword || "");
     if (!code || newPassword.length < 6) {
       return NextResponse.json(
-        { error: "Verification code and a password of at least 6 characters are required" },
+        {
+          error:
+            "Verification code and a password of at least 6 characters are required",
+        },
         { status: 400 }
       );
     }
@@ -118,13 +157,16 @@ export async function POST(request: Request) {
       codeBuf.length !== expectedBuf.length ||
       !crypto.timingSafeEqual(codeBuf, expectedBuf)
     ) {
-      return NextResponse.json({ error: "Invalid verification code" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Invalid verification code" },
+        { status: 400 }
+      );
     }
 
-    await prisma.user.update({
-      where: { id: payload.userId },
-      data: { passwordHash: hashPassword(newPassword) },
-    });
+    await db
+      .collection(COLLECTIONS.users)
+      .doc(payload.userId)
+      .update({ passwordHash: hashPassword(newPassword) });
 
     cookieStore.delete(RESET_COOKIE);
     return NextResponse.json({ ok: true });

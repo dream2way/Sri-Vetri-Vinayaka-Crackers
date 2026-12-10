@@ -1,16 +1,19 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { getSessionUser } from "@/lib/auth";
-import { serializeProduct } from "@/lib/serializers";
+import { serializeProduct, type DbProduct } from "@/lib/serializers";
+import type { CategorySlug, Product } from "@/data/store";
 
 export async function GET() {
   await ensureDatabaseSeeded();
-  const products = await prisma.product.findMany({
-    include: { reviews: { orderBy: { createdAt: "desc" } } },
-    orderBy: { createdAt: "asc" },
-  });
-  return NextResponse.json({ products: products.map(serializeProduct) });
+  const db = getDb();
+  const snap = await db.collection(COLLECTIONS.products).get();
+  const products = snap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as Partial<DbProduct>) }))
+    .sort((a, b) => Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0))
+    .map((p) => serializeProduct(p));
+  return NextResponse.json({ products });
 }
 
 export async function POST(request: Request) {
@@ -18,15 +21,23 @@ export async function POST(request: Request) {
     await ensureDatabaseSeeded();
     const session = await getSessionUser();
     if (!session || session.role !== "ADMIN") {
-      return NextResponse.json({ error: "Admin authorization required" }, { status: 403 });
+      return NextResponse.json(
+        { error: "Admin authorization required" },
+        { status: 403 }
+      );
     }
 
+    const db = getDb();
     const p = await request.json();
     const id = String(p.id || `prod-${Date.now()}`);
     const name = String(p.name || "").trim();
     const sku = String(p.sku || "").trim();
     const slug = String(
-      p.slug || name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+      p.slug ||
+        name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "")
     ).trim();
 
     if (!name || !sku || !slug) {
@@ -36,31 +47,43 @@ export async function POST(request: Request) {
       );
     }
 
-    // Check uniqueness conflicts against other records
-    const conflict = await prisma.product.findFirst({
-      where: {
-        id: { not: id },
-        OR: [{ sku }, { slug }],
-      },
-    });
-    if (conflict) {
+    const [skuConflict, slugConflict] = await Promise.all([
+      db.collection(COLLECTIONS.products).where("sku", "==", sku).get(),
+      db.collection(COLLECTIONS.products).where("slug", "==", slug).get(),
+    ]);
+
+    const otherSku = skuConflict.docs.find((d) => d.id !== id);
+    if (otherSku) {
       return NextResponse.json(
         {
-          error:
-            conflict.sku === sku
-              ? `SKU "${sku}" is already used by "${conflict.name}".`
-              : `URL slug "${slug}" is already used by "${conflict.name}".`,
+          error: `SKU "${sku}" is already used by "${String(otherSku.data().name || "")}".`,
+        },
+        { status: 409 }
+      );
+    }
+    const otherSlug = slugConflict.docs.find((d) => d.id !== id);
+    if (otherSlug) {
+      return NextResponse.json(
+        {
+          error: `URL slug "${slug}" is already used by "${String(otherSlug.data().name || "")}".`,
         },
         { status: 409 }
       );
     }
 
-    const data = {
+    const ref = db.collection(COLLECTIONS.products).doc(id);
+    const existingSnap = await ref.get();
+    const existing = existingSnap.exists
+      ? (existingSnap.data() as DbProduct)
+      : null;
+
+    const saved: DbProduct = {
+      id,
       slug,
       sku,
       name,
       shortDesc: String(p.shortDesc || p.overviewBody || "").slice(0, 140),
-      categorySlug: String(p.categorySlug),
+      categorySlug: String(p.categorySlug) as CategorySlug,
       categoryName: String(p.categoryName),
       manufacturer: String(p.manufacturer || "Sivakasi Fireworks"),
       mrp: Number(p.mrp),
@@ -77,34 +100,36 @@ export async function POST(request: Request) {
       overviewTitle: String(p.overviewTitle || name),
       overviewBody: String(p.overviewBody || ""),
       featured: Boolean(p.featured),
-      status: String(p.status || "Published"),
-      artVariant: String(p.artVariant || "gold"),
+      status: (p.status === "Draft" ? "Draft" : "Published") as
+        | "Published"
+        | "Draft",
+      rating: existing?.rating ?? 4.8,
+      reviewCount: existing?.reviewCount ?? 0,
+      artVariant: String(p.artVariant || "gold") as Product["artVariant"],
       imageUrl: String(p.imageUrl || ""),
-      galleryJson: JSON.stringify(Array.isArray(p.galleryImages) ? p.galleryImages : []),
-      bulkTiersJson: JSON.stringify(p.bulkTiers ?? []),
-      specsJson: JSON.stringify(p.specs ?? []),
+      galleryImages: Array.isArray(p.galleryImages)
+        ? p.galleryImages.map(String)
+        : [],
+      bulkTiers: Array.isArray(p.bulkTiers) ? p.bulkTiers : [],
+      specs: Array.isArray(p.specs) ? p.specs : [],
+      reviews: existing?.reviews ?? [],
+      createdAtMs: existing?.createdAtMs ?? Date.now(),
     };
 
-    const existing = await prisma.product.findUnique({ where: { id } });
-    const saved = await prisma.product.upsert({
-      where: { id },
-      update: data,
-      create: { id, ...data },
-      include: { reviews: true },
-    });
+    await ref.set(saved);
 
-    await prisma.adminActivity.create({
-      data: {
-        title: `${existing ? "Updated" : "Added"} "${saved.name}"`,
-        by: session.name,
-        time: "Just now",
-        dotColor: "bg-[#C8430A]",
-      },
+    await logAdminActivity({
+      title: `${existing ? "Updated" : "Added"} "${saved.name}"`,
+      by: session.name,
+      dotColor: "bg-[#C8430A]",
     });
 
     return NextResponse.json({ product: serializeProduct(saved) });
   } catch (err) {
     console.error("Save product error:", err);
-    return NextResponse.json({ error: "Failed to save product" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to save product" },
+      { status: 500 }
+    );
   }
 }

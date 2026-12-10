@@ -1,14 +1,21 @@
 import crypto from "node:crypto";
-
-const DEMO_SECRET =
-  process.env.AUTH_SECRET || "svv-crackers-sivakasi-2026-hmac-secret-key";
+import { getAuthSecret } from "@/lib/auth";
 
 export function getRazorpayConfig() {
   const keyId = (process.env.RAZORPAY_KEY_ID || "").trim();
   const keySecret = (process.env.RAZORPAY_KEY_SECRET || "").trim();
-  const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || keySecret || DEMO_SECRET).trim();
-
   const configured = Boolean(keyId && keySecret);
+  const demoAllowed =
+    !configured &&
+    (process.env.NODE_ENV !== "production" ||
+      process.env.ALLOW_DEMO_PAYMENTS === "true");
+  const demoFallbackSecret = configured ? "" : getAuthSecret();
+  const webhookSecret = (
+    process.env.RAZORPAY_WEBHOOK_SECRET ||
+    keySecret ||
+    demoFallbackSecret
+  ).trim();
+
   const mode = configured
     ? keyId.startsWith("rzp_live_")
       ? "RAZORPAY_LIVE"
@@ -17,9 +24,10 @@ export function getRazorpayConfig() {
 
   return {
     configured,
+    demoAllowed,
     mode,
     keyId: configured ? keyId : "rzp_demo_svv_2026",
-    keySecret: configured ? keySecret : DEMO_SECRET,
+    keySecret: configured ? keySecret : demoFallbackSecret,
     webhookSecret,
   };
 }

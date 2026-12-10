@@ -18,9 +18,9 @@ export function CustomerAuthCard({
   const [showPass, setShowPass] = useState(false);
 
   const [fullName, setFullName] = useState("");
-  const [city, setCity] = useState("Madurai");
-  const [emailOrPhone, setEmailOrPhone] = useState("karthik@example.com");
-  const [password, setPassword] = useState("Festive@2026");
+  const [city, setCity] = useState("");
+  const [emailOrPhone, setEmailOrPhone] = useState("");
+  const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -158,7 +158,7 @@ export function CustomerAuthCard({
                 autoComplete="username"
                 value={emailOrPhone}
                 onChange={(e) => setEmailOrPhone(e.target.value)}
-                placeholder="karthik@example.com"
+                placeholder="you@example.com or +91 98765 43210"
                 className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
               />
             </div>
@@ -217,7 +217,7 @@ export function CustomerAuthCard({
           </form>
 
           <p className="text-[11px] text-center text-[#5C554E] pt-2 border-t border-[#F3E5D5]">
-            Demo Customer: <strong>karthik@example.com</strong> / <strong>Festive@2026</strong>
+            Secure customer access for {showroom.brandName} orders &amp; enquiries.
           </p>
         </div>
       </main>

@@ -10,5 +10,11 @@
       ".next",
       "ROYAL CRACKERS - *.png"
     ]
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
   }
 }

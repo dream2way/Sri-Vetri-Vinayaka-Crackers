@@ -1,5 +1,6 @@
+import { FieldValue } from "firebase-admin/firestore";
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { getSessionUser } from "@/lib/auth";
 
@@ -8,55 +9,67 @@ export async function PATCH(request: Request) {
     await ensureDatabaseSeeded();
     const session = await getSessionUser();
     if (!session || session.role !== "ADMIN") {
-      return NextResponse.json({ error: "Admin authorization required" }, { status: 403 });
+      return NextResponse.json(
+        { error: "Admin authorization required" },
+        { status: 403 }
+      );
     }
-    const body = await request.json();
 
-    const updated = await prisma.showroomSetting.update({
-      where: { id: "main" },
-      data: {
-        brandName: body.brandName !== undefined ? String(body.brandName) : undefined,
-        shortName: body.shortName !== undefined ? String(body.shortName) : undefined,
-        address: body.address !== undefined ? String(body.address) : undefined,
-        phone: body.phone !== undefined ? String(body.phone) : undefined,
-        whatsappNumber:
-          body.whatsappNumber !== undefined ? String(body.whatsappNumber) : undefined,
-        email: body.email !== undefined ? String(body.email) : undefined,
-        hours: body.hours !== undefined ? String(body.hours) : undefined,
-        gstin: body.gstin !== undefined ? String(body.gstin) : undefined,
-        pesoLicense: body.pesoLicense !== undefined ? String(body.pesoLicense) : undefined,
-        specialOfferEnabled:
-          body.specialOfferEnabled !== undefined ? Boolean(body.specialOfferEnabled) : undefined,
-        specialOfferBadge:
-          body.specialOfferBadge !== undefined ? String(body.specialOfferBadge) : undefined,
-        specialOfferTitle:
-          body.specialOfferTitle !== undefined ? String(body.specialOfferTitle) : undefined,
-        specialOfferSubtitle:
-          body.specialOfferSubtitle !== undefined ? String(body.specialOfferSubtitle) : undefined,
-        specialOfferImageUrl:
-          body.specialOfferImageUrl !== undefined ? String(body.specialOfferImageUrl) : undefined,
-        specialOfferCtaText:
-          body.specialOfferCtaText !== undefined ? String(body.specialOfferCtaText) : undefined,
-        specialOfferCtaLink:
-          body.specialOfferCtaLink !== undefined ? String(body.specialOfferCtaLink) : undefined,
-      },
-    });
+    const db = getDb();
+    const body = await request.json();
+    const patch: Record<string, unknown> = {};
+
+    const stringFields = [
+      "brandName",
+      "shortName",
+      "address",
+      "phone",
+      "whatsappNumber",
+      "email",
+      "hours",
+      "gstin",
+      "pesoLicense",
+      "specialOfferBadge",
+      "specialOfferTitle",
+      "specialOfferSubtitle",
+      "specialOfferImageUrl",
+      "specialOfferCtaText",
+      "specialOfferCtaLink",
+    ] as const;
+
+    for (const field of stringFields) {
+      if (body[field] !== undefined) {
+        patch[field] = String(body[field]);
+      }
+    }
+    if (body.specialOfferEnabled !== undefined) {
+      patch.specialOfferEnabled = Boolean(body.specialOfferEnabled);
+    }
+
+    const ref = db.collection(COLLECTIONS.settings).doc("main");
+    await ref.update(patch);
+    const updated = (await ref.get()).data();
 
     return NextResponse.json({ showroom: updated });
   } catch (err) {
     console.error("Update showroom error:", err);
-    return NextResponse.json({ error: "Failed to update settings" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to update settings" },
+      { status: 500 }
+    );
   }
 }
 
 export async function POST() {
   try {
     await ensureDatabaseSeeded();
-    const updated = await prisma.showroomSetting.update({
-      where: { id: "main" },
-      data: { whatsappClicks: { increment: 1 } },
+    const db = getDb();
+    const ref = db.collection(COLLECTIONS.settings).doc("main");
+    await ref.update({ whatsappClicks: FieldValue.increment(1) });
+    const snap = await ref.get();
+    return NextResponse.json({
+      whatsappClicks: Number(snap.data()?.whatsappClicks ?? 0),
     });
-    return NextResponse.json({ whatsappClicks: updated.whatsappClicks });
   } catch {
     return NextResponse.json({ ok: false }, { status: 500 });
   }

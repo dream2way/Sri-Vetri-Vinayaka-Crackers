@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { getStorageBucket } from "@/lib/firebase-admin";
 
 const MIME_BY_EXT: Record<string, string> = {
   ".png": "image/png",
@@ -18,12 +19,22 @@ export async function GET(
   try {
     const { filename } = await params;
     const safeName = path.basename(decodeURIComponent(filename));
-    const filePath = path.join(process.cwd(), "public", "uploads", safeName);
-    const data = await fs.readFile(filePath);
     const ext = path.extname(safeName).toLowerCase();
     const contentType = MIME_BY_EXT[ext] || "application/octet-stream";
 
-    return new NextResponse(data, {
+    let data: Buffer | null = null;
+
+    try {
+      const bucket = getStorageBucket();
+      const [fileBuffer] = await bucket.file(`uploads/${safeName}`).download();
+      data = fileBuffer;
+    } catch {
+      // Fallback for legacy bundled assets in public/uploads
+      const localPath = path.join(process.cwd(), "public", "uploads", safeName);
+      data = await fs.readFile(localPath);
+    }
+
+    return new NextResponse(new Uint8Array(data), {
       status: 200,
       headers: {
         "Content-Type": contentType,

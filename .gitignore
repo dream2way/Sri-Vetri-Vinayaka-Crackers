@@ -24,10 +24,7 @@ yarn-error.log*
 .env*
 !.env.example
 
-# prisma & local uploads
-/prisma/*.db
-/prisma/*.db-journal
-/src/generated/
+# local uploads
 /public/uploads/*
 
 # design mockups

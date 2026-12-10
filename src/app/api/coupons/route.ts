@@ -1,51 +1,64 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { getSessionUser } from "@/lib/auth";
 import { serializeCoupon } from "@/lib/serializers";
+import type { CouponRecord } from "@/data/store";
 
 export async function POST(request: Request) {
   try {
     const session = await getSessionUser();
     if (!session || session.role !== "ADMIN") {
-      return NextResponse.json({ error: "Admin authorization required" }, { status: 403 });
+      return NextResponse.json(
+        { error: "Admin authorization required" },
+        { status: 403 }
+      );
     }
-    const body = await request.json();
-    const code = String(body.code || "").trim().toUpperCase();
-    if (!code) return NextResponse.json({ error: "Coupon code required" }, { status: 400 });
 
-    const existing = await prisma.coupon.findUnique({ where: { code } });
-    if (existing) {
+    const db = getDb();
+    const body = await request.json();
+    const code = String(body.code || "")
+      .trim()
+      .toUpperCase();
+    if (!code) {
+      return NextResponse.json(
+        { error: "Coupon code required" },
+        { status: 400 }
+      );
+    }
+
+    const ref = db.collection(COLLECTIONS.coupons).doc(code);
+    const existing = await ref.get();
+    if (existing.exists) {
       return NextResponse.json(
         { error: `Coupon code "${code}" already exists.` },
         { status: 409 }
       );
     }
 
-    const created = await prisma.coupon.create({
-      data: {
-        code,
-        title: String(body.title || `${code} Festive Offer`),
-        discountType: body.discountType === "flat" ? "flat" : "percent",
-        value: Number(body.value || 10),
-        minOrder: Number(body.minOrder || 1000),
-        status: "Active",
-        uses: 0,
-      },
-    });
+    const created: CouponRecord = {
+      code,
+      title: String(body.title || `${code} Festive Offer`),
+      discountType: body.discountType === "flat" ? "flat" : "percent",
+      value: Number(body.value || 10),
+      minOrder: Number(body.minOrder || 1000),
+      status: "Active",
+      uses: 0,
+    };
 
-    await prisma.adminActivity.create({
-      data: {
-        title: `Created coupon ${created.code}`,
-        by: session.name,
-        time: "Just now",
-        dotColor: "bg-[#15803D]",
-      },
+    await ref.set(created);
+    await logAdminActivity({
+      title: `Created coupon ${created.code}`,
+      by: session.name,
+      dotColor: "bg-[#15803D]",
     });
 
     return NextResponse.json({ coupon: serializeCoupon(created) });
   } catch (err) {
     console.error("Create coupon error:", err);
-    return NextResponse.json({ error: "Failed to create coupon" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to create coupon" },
+      { status: 500 }
+    );
   }
 }
 
@@ -53,22 +66,36 @@ export async function PATCH(request: Request) {
   try {
     const session = await getSessionUser();
     if (!session || session.role !== "ADMIN") {
-      return NextResponse.json({ error: "Admin authorization required" }, { status: 403 });
+      return NextResponse.json(
+        { error: "Admin authorization required" },
+        { status: 403 }
+      );
     }
+
+    const db = getDb();
     const body = await request.json();
-    const code = String(body.code || "").trim().toUpperCase();
-    const current = await prisma.coupon.findUnique({ where: { code } });
-    if (!current) return NextResponse.json({ error: "Coupon not found" }, { status: 404 });
+    const code = String(body.code || "")
+      .trim()
+      .toUpperCase();
+    const ref = db.collection(COLLECTIONS.coupons).doc(code);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      return NextResponse.json({ error: "Coupon not found" }, { status: 404 });
+    }
 
-    const updated = await prisma.coupon.update({
-      where: { code },
-      data: { status: current.status === "Active" ? "Expired" : "Active" },
+    const current = snap.data() as CouponRecord;
+    const nextStatus = current.status === "Active" ? "Expired" : "Active";
+    await ref.update({ status: nextStatus });
+
+    return NextResponse.json({
+      coupon: serializeCoupon({ ...current, status: nextStatus }),
     });
-
-    return NextResponse.json({ coupon: serializeCoupon(updated) });
   } catch (err) {
     console.error("Toggle coupon error:", err);
-    return NextResponse.json({ error: "Failed to toggle coupon" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to toggle coupon" },
+      { status: 500 }
+    );
   }
 }
 
@@ -76,16 +103,28 @@ export async function DELETE(request: Request) {
   try {
     const session = await getSessionUser();
     if (!session || session.role !== "ADMIN") {
-      return NextResponse.json({ error: "Admin authorization required" }, { status: 403 });
+      return NextResponse.json(
+        { error: "Admin authorization required" },
+        { status: 403 }
+      );
     }
     const { searchParams } = new URL(request.url);
     const code = (searchParams.get("code") || "").trim().toUpperCase();
-    if (!code) return NextResponse.json({ error: "Coupon code required" }, { status: 400 });
+    if (!code) {
+      return NextResponse.json(
+        { error: "Coupon code required" },
+        { status: 400 }
+      );
+    }
 
-    await prisma.coupon.delete({ where: { code } });
+    const db = getDb();
+    await db.collection(COLLECTIONS.coupons).doc(code).delete();
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("Delete coupon error:", err);
-    return NextResponse.json({ error: "Failed to delete coupon" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to delete coupon" },
+      { status: 500 }
+    );
   }
 }

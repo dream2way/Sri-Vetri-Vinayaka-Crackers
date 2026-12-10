@@ -1,47 +1,60 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
-import { serializeEnquiry } from "@/lib/serializers";
+import { serializeEnquiry, type DbEnquiry } from "@/lib/serializers";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
+    const limited = enforceRateLimit(request, "enquiries:create", {
+      limit: 15,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (limited) return limited;
+
     await ensureDatabaseSeeded();
+    const db = getDb();
     const body = await request.json();
-    const id = String(body.id || `SVV-ENQ-${Math.floor(2050 + Math.random() * 900)}`);
+    const id = String(
+      body.id || `SVV-ENQ-${crypto.randomInt(2050, 9999)}`
+    );
     const date = new Date().toLocaleDateString("en-GB", {
       day: "2-digit",
       month: "short",
       year: "numeric",
     });
 
-    const created = await prisma.enquiry.create({
-      data: {
-        id,
-        date,
-        customerName: String(body.customerName || "Guest Customer"),
-        phone: String(body.phone || "+91 98765 43210"),
-        city: String(body.city || "Sivakasi"),
-        channel: String(body.channel || "Web Form"),
-        status: "New",
-        itemsSummary: String(body.itemsSummary || "Bulk Selection"),
-        itemNamesJson: JSON.stringify(Array.isArray(body.itemNames) ? body.itemNames : []),
-        notes: String(body.notes || ""),
-        staffNote: "",
-      },
-    });
+    const created: DbEnquiry = {
+      id,
+      date,
+      customerName: String(body.customerName || "Guest Customer"),
+      phone: String(body.phone || ""),
+      city: String(body.city || "Sivakasi"),
+      channel: body.channel === "WhatsApp" ? "WhatsApp" : "Web Form",
+      status: "New",
+      itemsSummary: String(body.itemsSummary || "Bulk Selection"),
+      itemNames: Array.isArray(body.itemNames)
+        ? body.itemNames.map(String)
+        : [],
+      notes: String(body.notes || ""),
+      staffNote: "",
+      createdAtMs: Date.now(),
+    };
 
-    await prisma.adminActivity.create({
-      data: {
-        title: `New Enquiry ${created.id} from ${created.customerName}`,
-        by: created.channel,
-        time: "Just now",
-        dotColor: "bg-[#D97706]",
-      },
+    await db.collection(COLLECTIONS.enquiries).doc(id).set(created);
+    await logAdminActivity({
+      title: `New Enquiry ${created.id} from ${created.customerName}`,
+      by: created.channel,
+      dotColor: "bg-[#D97706]",
     });
 
     return NextResponse.json({ enquiry: serializeEnquiry(created) });
   } catch (err) {
     console.error("Create enquiry error:", err);
-    return NextResponse.json({ error: "Failed to submit enquiry" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Failed to submit enquiry" },
+      { status: 500 }
+    );
   }
 }

@@ -6,13 +6,39 @@ runConfig:
   concurrency: 80
 
 env:
-  - variable: DATABASE_URL
-    value: file:./dev.db
+  - variable: NEXT_PUBLIC_SITE_URL
+    value: https://www.srivetrivinayakacrackers.com
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: FIREBASE_PROJECT_ID
+    value: sri-vetri-vinayaka-crackers
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: FIREBASE_STORAGE_BUCKET
+    value: sri-vetri-vinayaka-crackers.firebasestorage.app
     availability:
       - BUILD
       - RUNTIME
   - variable: AUTH_SECRET
-    value: svv-crackers-sivakasi-2026-hmac-secret-key
+    secret: AUTH_SECRET
     availability:
-      - BUILD
       - RUNTIME
+  - variable: ADMIN_INITIAL_PASSWORD
+    secret: ADMIN_INITIAL_PASSWORD
+    availability:
+      - RUNTIME
+  # Uncomment after adding Razorpay secrets in Secret Manager:
+  # - variable: RAZORPAY_KEY_ID
+  #   secret: RAZORPAY_KEY_ID
+  #   availability:
+  #     - RUNTIME
+  # - variable: RAZORPAY_KEY_SECRET
+  #   secret: RAZORPAY_KEY_SECRET
+  #   availability:
+  #     - RUNTIME
+  # - variable: RAZORPAY_WEBHOOK_SECRET
+  #   secret: RAZORPAY_WEBHOOK_SECRET
+  #   availability:
+  #     - RUNTIME

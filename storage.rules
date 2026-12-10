@@ -1,0 +1,10 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // All uploads and image serving go through Next.js API routes using firebase-admin
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
