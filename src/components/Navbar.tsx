@@ -42,7 +42,7 @@ export function Navbar() {
               p.categoryName.toLowerCase().includes(query.toLowerCase()))
         )
         .slice(0, 6)
-    : products.filter((p) => p.featured).slice(0, 4);
+    : products.filter((p) => p.status === "Published" && p.featured).slice(0, 4);
 
   return (
     <>

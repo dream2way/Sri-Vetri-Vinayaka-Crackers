@@ -65,10 +65,16 @@ export default function CustomerAccountPage() {
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<AccountTab>("overview");
-  const [profileName, setProfileName] = useState(customerProfile.name);
-  const [profilePhone, setProfilePhone] = useState(customerProfile.phone);
-  const [profileEmail, setProfileEmail] = useState(customerProfile.email);
-  const [profileCity, setProfileCity] = useState(customerProfile.city);
+  const [profileDraft, setProfileDraft] = useState<{
+    name?: string;
+    phone?: string;
+    email?: string;
+    city?: string;
+  }>({});
+  const profileName = profileDraft.name ?? customerProfile.name;
+  const profilePhone = profileDraft.phone ?? customerProfile.phone;
+  const profileEmail = profileDraft.email ?? customerProfile.email;
+  const profileCity = profileDraft.city ?? customerProfile.city;
 
   // Add address form state
   const [newLabel, setNewLabel] = useState("");
@@ -78,20 +84,21 @@ export default function CustomerAccountPage() {
 
   const wishlistedProducts = products.filter((p) => wishlistIds.includes(p.id));
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateCustomerProfile({
+    const res = await updateCustomerProfile({
       name: profileName,
       phone: profilePhone,
       email: profileEmail,
       city: profileCity,
     });
+    if (res.ok) setProfileDraft({});
   };
 
-  const handleAddAddress = (e: React.FormEvent) => {
+  const handleAddAddress = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLine.trim() || !newCity.trim()) return;
-    addAddress({
+    const res = await addAddress({
       label: newLabel.trim() || "Home",
       name: customerProfile.name,
       line: newLine.trim(),
@@ -100,10 +107,12 @@ export default function CustomerAccountPage() {
       phone: customerProfile.phone,
       isDefault: addresses.length === 0,
     });
-    setNewLabel("");
-    setNewLine("");
-    setNewCity("");
-    setNewPin("");
+    if (res.ok) {
+      setNewLabel("");
+      setNewLine("");
+      setNewCity("");
+      setNewPin("");
+    }
   };
 
   if (bootstrapped && !customerLoggedIn) {
@@ -571,7 +580,7 @@ export default function CustomerAccountPage() {
                 <input
                   id="prof-name"
                   value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
+                  onChange={(e) => setProfileDraft((d) => ({ ...d, name: e.target.value }))}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                 />
               </div>
@@ -580,7 +589,7 @@ export default function CustomerAccountPage() {
                 <input
                   id="prof-phone"
                   value={profilePhone}
-                  onChange={(e) => setProfilePhone(e.target.value)}
+                  onChange={(e) => setProfileDraft((d) => ({ ...d, phone: e.target.value }))}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                 />
               </div>
@@ -591,7 +600,7 @@ export default function CustomerAccountPage() {
                 <input
                   id="prof-email"
                   value={profileEmail}
-                  onChange={(e) => setProfileEmail(e.target.value)}
+                  onChange={(e) => setProfileDraft((d) => ({ ...d, email: e.target.value }))}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                 />
               </div>
@@ -600,7 +609,7 @@ export default function CustomerAccountPage() {
                 <input
                   id="prof-city"
                   value={profileCity}
-                  onChange={(e) => setProfileCity(e.target.value)}
+                  onChange={(e) => setProfileDraft((d) => ({ ...d, city: e.target.value }))}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                 />
               </div>

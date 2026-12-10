@@ -60,6 +60,9 @@ export async function priceOrderItemsFromDb(
     if (!dbProduct) {
       throw new Error(`Product ${reqItem.sku || reqItem.productId} not found`);
     }
+    if (dbProduct.status !== "Published") {
+      throw new Error(`${dbProduct.name} is currently unavailable`);
+    }
 
     const qty = Math.max(1, Number(reqItem.qty || 1));
     if (dbProduct.stock < qty) {

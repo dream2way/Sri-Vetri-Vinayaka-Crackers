@@ -49,7 +49,7 @@ function decodeResetToken(token: string | undefined): ResetTokenPayload | null {
 
 export async function POST(request: Request) {
   try {
-    const limited = enforceRateLimit(request, "auth:forgot-password", {
+    const limited = await enforceRateLimit(request, "auth:forgot-password", {
       limit: 5,
       windowMs: 15 * 60 * 1000,
     });

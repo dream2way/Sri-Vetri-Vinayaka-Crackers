@@ -21,7 +21,7 @@ export default function ContactPage() {
     e.preventDefault();
     setSubmitting(true);
     const id = generateContactEnquiryId();
-    addEnquiry({
+    const res = await addEnquiry({
       id,
       date: new Date().toLocaleDateString("en-GB", {
         day: "2-digit",
@@ -37,8 +37,9 @@ export default function ContactPage() {
       itemNames: [subject.trim() || "General Showroom Enquiry"],
       notes: message.trim(),
     });
-    setSentId(id);
     setSubmitting(false);
+    if (!res.ok) return;
+    setSentId(id);
     showToast(`Message ${id} sent to showroom desk!`);
   };
 

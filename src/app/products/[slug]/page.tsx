@@ -51,8 +51,10 @@ export default function ProductDetailsPage({
   const [zoomOpen, setZoomOpen] = useState(false);
 
   // Review form state
-  const [revAuthor, setRevAuthor] = useState(customerProfile.name);
-  const [revCity, setRevCity] = useState(customerProfile.city);
+  const [revAuthorDraft, setRevAuthorDraft] = useState<string | null>(null);
+  const [revCityDraft, setRevCityDraft] = useState<string | null>(null);
+  const revAuthor = revAuthorDraft ?? customerProfile.name;
+  const revCity = revCityDraft ?? customerProfile.city;
   const [revRating, setRevRating] = useState(5);
   const [revComment, setRevComment] = useState("");
 
@@ -105,17 +107,17 @@ export default function ProductDetailsPage({
     router.push("/checkout");
   };
 
-  const handlePostReview = (e: React.FormEvent) => {
+  const handlePostReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!revComment.trim()) return;
-    addProductReview(product.id, {
+    const res = await addProductReview(product.id, {
       author: revAuthor.trim() || "Verified Buyer",
       city: revCity.trim() || "Tamil Nadu",
       rating: revRating,
       comment: revComment.trim(),
       verified: true,
     });
-    setRevComment("");
+    if (res.ok) setRevComment("");
   };
 
   return (
@@ -462,14 +464,14 @@ export default function ProductDetailsPage({
                 <input
                   aria-label="Reviewer name"
                   value={revAuthor}
-                  onChange={(e) => setRevAuthor(e.target.value)}
+                  onChange={(e) => setRevAuthorDraft(e.target.value)}
                   placeholder="Your Name"
                   className="rounded-xl border border-[#EEDCC9] bg-white px-3 py-2 text-xs"
                 />
                 <input
                   aria-label="Reviewer city"
                   value={revCity}
-                  onChange={(e) => setRevCity(e.target.value)}
+                  onChange={(e) => setRevCityDraft(e.target.value)}
                   placeholder="City"
                   className="rounded-xl border border-[#EEDCC9] bg-white px-3 py-2 text-xs"
                 />

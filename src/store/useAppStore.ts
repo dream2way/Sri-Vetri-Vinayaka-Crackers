@@ -141,7 +141,7 @@ export interface AppStoreState {
   addToEnquiry: (productId: string) => void;
   removeFromEnquiry: (productId: string) => void;
   clearEnquiry: () => void;
-  saveCurrentEnquiryAsList: (name: string) => void;
+  saveCurrentEnquiryAsList: (name: string) => Promise<void>;
   loadSavedListToEnquiry: (listId: string) => void;
   toggleWishlist: (productId: string) => void;
   applyCoupon: (
@@ -158,9 +158,12 @@ export interface AppStoreState {
     status: OrderRecord["status"],
     tracking?: string
   ) => Promise<MutationResult>;
-  addProductReview: (productId: string, review: Omit<ProductReview, "id" | "date">) => void;
+  addProductReview: (
+    productId: string,
+    review: Omit<ProductReview, "id" | "date">
+  ) => Promise<MutationResult>;
 
-  addEnquiry: (enquiry: EnquiryRecord) => void;
+  addEnquiry: (enquiry: EnquiryRecord) => Promise<MutationResult>;
   updateEnquiryStatus: (
     id: string,
     status: EnquiryRecord["status"],
@@ -177,10 +180,10 @@ export interface AppStoreState {
   updateShowroom: (patch: Partial<ShowroomConfig>) => Promise<MutationResult>;
 
   logoutCustomer: () => Promise<void>;
-  updateCustomerProfile: (patch: Partial<CustomerProfile>) => void;
-  addAddress: (address: Omit<CustomerAddress, "id">) => void;
-  removeAddress: (id: string) => void;
-  setDefaultAddress: (id: string) => void;
+  updateCustomerProfile: (patch: Partial<CustomerProfile>) => Promise<MutationResult>;
+  addAddress: (address: Omit<CustomerAddress, "id">) => Promise<MutationResult>;
+  removeAddress: (id: string) => Promise<MutationResult>;
+  setDefaultAddress: (id: string) => Promise<MutationResult>;
   logoutAdmin: () => Promise<void>;
 }
 
@@ -390,12 +393,29 @@ export const useAppStore = create<AppStoreState>()(
 
       clearEnquiry: () => set({ enquiryIds: [] }),
 
-      saveCurrentEnquiryAsList: (name) => {
+      saveCurrentEnquiryAsList: async (name) => {
         const ids = get().enquiryIds;
-        if (!name.trim() || ids.length === 0) return;
+        const trimmed = name.trim();
+        if (!trimmed || ids.length === 0) return;
+
+        if (get().customerLoggedIn) {
+          const res = await apiJson<{ list: SavedEnquiryList }>("/api/account", "POST", {
+            action: "save_list",
+            name: trimmed,
+            productIds: ids,
+          });
+          if (!res.ok || !res.data?.list) {
+            get().showToast(res.error || "Failed to save list");
+            return;
+          }
+          set((s) => ({ savedLists: [res.data!.list, ...s.savedLists] }));
+          get().showToast(`Saved list "${res.data.list.name}"`);
+          return;
+        }
+
         const list: SavedEnquiryList = {
           id: `list-${Date.now()}`,
-          name: name.trim(),
+          name: trimmed,
           date: new Date().toLocaleDateString("en-GB", {
             day: "2-digit",
             month: "short",
@@ -404,13 +424,6 @@ export const useAppStore = create<AppStoreState>()(
           productIds: [...ids],
         };
         set((s) => ({ savedLists: [list, ...s.savedLists] }));
-        if (get().customerLoggedIn) {
-          void apiJson("/api/account", "POST", {
-            action: "save_list",
-            name: list.name,
-            productIds: ids,
-          });
-        }
         get().showToast(`Saved list "${list.name}"`);
       },
 
@@ -515,34 +528,44 @@ export const useAppStore = create<AppStoreState>()(
         return { ok: true };
       },
 
-      addProductReview: (productId, review) => {
-        const newReview: ProductReview = {
-          ...review,
-          id: `rev-${Date.now()}`,
-          date: new Date().toLocaleDateString("en-GB", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-          }),
-        };
+      addProductReview: async (productId, review) => {
+        const res = await apiJson<{
+          review: ProductReview;
+          rating: number;
+          reviewCount: number;
+        }>("/api/reviews", "POST", { productId, ...review });
+        if (!res.ok || !res.data?.review) {
+          get().showToast(res.error || "Failed to submit review");
+          return { ok: false, error: res.error };
+        }
+        const { review: savedReview, rating, reviewCount } = res.data;
         set((s) => ({
           products: s.products.map((p) => {
             if (p.id !== productId) return p;
-            const nextReviews = [newReview, ...p.reviews];
-            const totalCount = p.reviewCount + 1;
-            const avg = Number(
-              ((p.rating * p.reviewCount + review.rating) / totalCount).toFixed(1)
-            );
-            return { ...p, reviews: nextReviews, reviewCount: totalCount, rating: avg };
+            return {
+              ...p,
+              reviews: [savedReview, ...p.reviews],
+              reviewCount,
+              rating,
+            };
           }),
         }));
-        void apiJson("/api/reviews", "POST", { productId, ...review });
         get().showToast("Thank you! Your product review has been posted.");
+        return { ok: true };
       },
 
-      addEnquiry: (enquiry) => {
-        set((s) => ({ enquiries: [enquiry, ...s.enquiries] }));
-        void apiJson("/api/enquiries", "POST", enquiry);
+      addEnquiry: async (enquiry) => {
+        const res = await apiJson<{ enquiry: EnquiryRecord }>(
+          "/api/enquiries",
+          "POST",
+          enquiry
+        );
+        if (!res.ok || !res.data?.enquiry) {
+          get().showToast(res.error || "Failed to submit enquiry");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({ enquiries: [res.data!.enquiry, ...s.enquiries] }));
+        return { ok: true };
       },
 
       updateEnquiryStatus: async (id, status, staffNote) => {
@@ -714,35 +737,61 @@ export const useAppStore = create<AppStoreState>()(
         get().showToast("Signed out");
       },
 
-      updateCustomerProfile: (patch) => {
-        set((s) => ({ customerProfile: { ...s.customerProfile, ...patch } }));
-        void apiJson("/api/account", "PATCH", patch);
+      updateCustomerProfile: async (patch) => {
+        const res = await apiJson<{ profile: CustomerProfile }>("/api/account", "PATCH", patch);
+        if (!res.ok || !res.data?.profile) {
+          get().showToast(res.error || "Failed to update profile");
+          return { ok: false, error: res.error };
+        }
+        set({ customerProfile: res.data.profile });
         get().showToast("Profile updated");
+        return { ok: true };
       },
 
-      addAddress: (address) => {
-        const id = `addr-${Date.now()}`;
+      addAddress: async (address) => {
+        const res = await apiJson<{ address: CustomerAddress }>("/api/account", "POST", {
+          action: "add_address",
+          address,
+        });
+        if (!res.ok || !res.data?.address) {
+          get().showToast(res.error || "Failed to add delivery address");
+          return { ok: false, error: res.error };
+        }
+        const created = res.data.address;
         set((s) => ({
-          addresses: address.isDefault
-            ? [{ ...address, id }, ...s.addresses.map((a) => ({ ...a, isDefault: false }))]
-            : [...s.addresses, { ...address, id }],
+          addresses: created.isDefault
+            ? [created, ...s.addresses.map((a) => ({ ...a, isDefault: false }))]
+            : [...s.addresses, created],
         }));
-        void apiJson("/api/account", "POST", { action: "add_address", address });
         get().showToast("Delivery address added");
+        return { ok: true };
       },
 
-      removeAddress: (id) => {
+      removeAddress: async (id) => {
+        const res = await apiJson(`/api/account?addressId=${encodeURIComponent(id)}`, "DELETE");
+        if (!res.ok) {
+          get().showToast(res.error || "Failed to remove address");
+          return { ok: false, error: res.error };
+        }
         set((s) => ({ addresses: s.addresses.filter((a) => a.id !== id) }));
-        void apiJson(`/api/account?addressId=${encodeURIComponent(id)}`, "DELETE");
         get().showToast("Address removed");
+        return { ok: true };
       },
 
-      setDefaultAddress: (id) => {
+      setDefaultAddress: async (id) => {
+        const res = await apiJson("/api/account", "POST", {
+          action: "set_default_address",
+          id,
+        });
+        if (!res.ok) {
+          get().showToast(res.error || "Failed to update default address");
+          return { ok: false, error: res.error };
+        }
         set((s) => ({
           addresses: s.addresses.map((a) => ({ ...a, isDefault: a.id === id })),
         }));
-        void apiJson("/api/account", "POST", { action: "set_default_address", id });
         get().showToast("Default delivery address updated");
+        return { ok: true };
       },
 
       logoutAdmin: async () => {

@@ -192,8 +192,14 @@ export default function AdminProductsPage() {
   };
 
   const handleDelete = async (p: Product) => {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Delete "${p.name}" (${p.sku}) permanently?`)
+    ) {
+      return;
+    }
     const res = await deleteProduct(p.id);
-    if (res.ok && editing.id === p.id) {
+    if (res.ok && editing?.id === p.id) {
       const remaining = products.filter((item) => item.id !== p.id);
       setDraftProduct(null);
       if (remaining[0]) setSelectedId(remaining[0].id);
@@ -267,7 +273,7 @@ export default function AdminProductsPage() {
     setCatModalOpen(false);
   };
 
-  const currentDiscountPct = discountPercent(editing.mrp, editing.price);
+  const currentDiscountPct = editing ? discountPercent(editing.mrp, editing.price) : 0;
 
   return (
     <AdminShell>
@@ -372,7 +378,7 @@ export default function AdminProductsPage() {
                   return (
                     <tr
                       key={p.id}
-                      className={`${editing.id === p.id && !isNewMode ? "bg-[#FFF7EE]/70" : ""} ${isHidden ? "opacity-70" : ""}`}
+                      className={`${editing?.id === p.id && !isNewMode ? "bg-[#FFF7EE]/70" : ""} ${isHidden ? "opacity-70" : ""}`}
                     >
                       <td className="py-3 pr-2">
                         <div className="flex items-center gap-2.5">
@@ -475,6 +481,18 @@ export default function AdminProductsPage() {
         </div>
 
         {/* 6-Section Add / Edit Product Form */}
+        {!editing ? (
+          <div className="bg-white rounded-3xl border border-[#EEDCC9] p-8 text-center space-y-3">
+            <p className="text-sm font-bold text-[#1F1D1B]">No products in catalogue yet</p>
+            <button
+              type="button"
+              onClick={startNewProduct}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8430A] text-white px-5 py-2.5 text-xs font-bold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Add First Product
+            </button>
+          </div>
+        ) : (
         <form
           ref={formRef}
           id="product-editor-form"
@@ -1044,6 +1062,7 @@ export default function AdminProductsPage() {
             </button>
           </div>
         </form>
+        )}
       </div>
 
       {/* Quick Add Category Dialog */}

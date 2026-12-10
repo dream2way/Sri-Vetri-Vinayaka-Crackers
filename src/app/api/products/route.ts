@@ -77,6 +77,23 @@ export async function POST(request: Request) {
       ? (existingSnap.data() as DbProduct)
       : null;
 
+    const mrp = Number(p.mrp);
+    const price = Number(p.price);
+    const stock = Number(p.stock);
+    if (
+      !Number.isFinite(mrp) ||
+      mrp <= 0 ||
+      !Number.isFinite(price) ||
+      price <= 0 ||
+      !Number.isFinite(stock) ||
+      stock < 0
+    ) {
+      return NextResponse.json(
+        { error: "MRP and selling price must be > 0, and stock must be >= 0." },
+        { status: 400 }
+      );
+    }
+
     const saved: DbProduct = {
       id,
       slug,
@@ -86,9 +103,9 @@ export async function POST(request: Request) {
       categorySlug: String(p.categorySlug) as CategorySlug,
       categoryName: String(p.categoryName),
       manufacturer: String(p.manufacturer || "Sivakasi Fireworks"),
-      mrp: Number(p.mrp),
-      price: Number(p.price),
-      stock: Number(p.stock),
+      mrp,
+      price,
+      stock,
       packContents: String(p.packContents || ""),
       burnDuration: String(p.burnDuration || ""),
       soundProfile: String(p.soundProfile || ""),

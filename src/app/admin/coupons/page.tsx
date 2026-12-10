@@ -514,10 +514,11 @@ export default function AdminCouponsPage() {
                   <label htmlFor="cp-val" className="block text-xs font-bold mb-1">
                     Value
                   </label>
-                  <input
+                    <input
                     id="cp-val"
                     type="number"
                     min={1}
+                    max={discountType === "percent" ? 100 : undefined}
                     value={value}
                     onChange={(e) => setValue(Number(e.target.value))}
                     className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"

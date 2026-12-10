@@ -42,12 +42,34 @@ export async function POST(request: Request) {
       ? body.applicableCategorySlugs.map(String).filter(Boolean)
       : [];
 
+    const discountType = body.discountType === "flat" ? "flat" : "percent";
+    const value = Number(body.value);
+    const minOrder = Number(body.minOrder ?? 0);
+    if (!Number.isFinite(value) || value <= 0) {
+      return NextResponse.json(
+        { error: "Discount value must be greater than 0." },
+        { status: 400 }
+      );
+    }
+    if (discountType === "percent" && value > 100) {
+      return NextResponse.json(
+        { error: "Percentage discount cannot exceed 100%." },
+        { status: 400 }
+      );
+    }
+    if (!Number.isFinite(minOrder) || minOrder < 0) {
+      return NextResponse.json(
+        { error: "Minimum order must be 0 or greater." },
+        { status: 400 }
+      );
+    }
+
     const created: CouponRecord = {
       code,
       title: String(body.title || `${code} Festive Offer`),
-      discountType: body.discountType === "flat" ? "flat" : "percent",
-      value: Number(body.value || 10),
-      minOrder: Number(body.minOrder || 1000),
+      discountType,
+      value,
+      minOrder,
       status: "Active",
       uses: 0,
       applicableProductIds,

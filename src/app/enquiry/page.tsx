@@ -62,11 +62,11 @@ ${notes ? `Notes: ${notes}` : ""}
 
   const waHref = `https://wa.me/${showroom.whatsappNumber}?text=${encodeURIComponent(liveMessage)}`;
 
-  const handleSubmitEnquiry = (e: React.FormEvent) => {
+  const handleSubmitEnquiry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!consent || selectedProducts.length === 0 || !phone.trim()) return;
     const id = generateEnquiryId();
-    addEnquiry({
+    const res = await addEnquiry({
       id,
       date: new Date().toLocaleDateString("en-GB", {
         day: "2-digit",
@@ -85,6 +85,7 @@ ${notes ? `Notes: ${notes}` : ""}
       itemNames: selectedProducts.map((p) => p.name),
       notes: notes || "Bulk enquiry submitted from website.",
     });
+    if (!res.ok) return;
     setSubmittedId(id);
     showToast(`Enquiry ${id} submitted to showroom!`);
   };

@@ -7,7 +7,7 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
-    const limited = enforceRateLimit(request, "enquiries:create", {
+    const limited = await enforceRateLimit(request, "enquiries:create", {
       limit: 15,
       windowMs: 15 * 60 * 1000,
     });

@@ -13,7 +13,7 @@ import type { DbUser } from "@/lib/serializers";
 
 export async function POST(request: Request) {
   try {
-    const limited = enforceRateLimit(request, "auth:customer", {
+    const limited = await enforceRateLimit(request, "auth:customer", {
       limit: 20,
       windowMs: 15 * 60 * 1000,
     });

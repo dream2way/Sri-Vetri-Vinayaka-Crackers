@@ -25,7 +25,9 @@ export function useStore() {
 
   const cart: CartEntry[] = store.cartItems
     .map((ci) => {
-      const product = store.products.find((p) => p.id === ci.productId);
+      const product = store.products.find(
+        (p) => p.id === ci.productId && p.status === "Published"
+      );
       if (!product) return null;
       return {
         product,

@@ -24,9 +24,18 @@ function ShopContent() {
   );
   const [pesoOnly, setPesoOnly] = useState(true);
   const [inStockOnly, setInStockOnly] = useState(false);
-  const [maxPrice, setMaxPrice] = useState(3000);
+  const [maxPrice, setMaxPrice] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const perPage = 8;
+
+  const catalogMaxPrice = useMemo(() => {
+    const highest = Math.max(
+      0,
+      ...products.filter((p) => p.status === "Published").map((p) => p.price)
+    );
+    return Math.max(3000, Math.ceil(highest / 500) * 500);
+  }, [products]);
+  const effectiveMaxPrice = maxPrice ?? catalogMaxPrice;
 
   const effectiveSelectedCats = useMemo(
     () => selectedCats ?? categories.map((c) => c.slug),
@@ -46,7 +55,7 @@ function ShopContent() {
     setSelectedCats(null);
     setPesoOnly(true);
     setInStockOnly(false);
-    setMaxPrice(3000);
+    setMaxPrice(null);
     setPage(1);
   };
 
@@ -68,13 +77,13 @@ function ShopContent() {
     }
     if (pesoOnly) list = list.filter((p) => p.pesoCompliant);
     if (inStockOnly) list = list.filter((p) => p.stock > 0);
-    list = list.filter((p) => p.price <= maxPrice);
+    list = list.filter((p) => p.price <= effectiveMaxPrice);
 
     if (sortBy === "price-asc") list = [...list].sort((a, b) => a.price - b.price);
     if (sortBy === "price-desc") list = [...list].sort((a, b) => b.price - a.price);
     if (sortBy === "featured") list = [...list].sort((a, b) => Number(b.featured) - Number(a.featured));
     return list;
-  }, [products, effectiveSelectedCats, search, pesoOnly, inStockOnly, maxPrice, sortBy]);
+  }, [products, effectiveSelectedCats, search, pesoOnly, inStockOnly, effectiveMaxPrice, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const paginated = filtered.slice((page - 1) * perPage, page * perPage);
@@ -180,15 +189,15 @@ function ShopContent() {
           <div className="pt-4 border-t border-[#F3E5D5]">
             <div className="flex justify-between text-xs font-bold mb-2">
               <span>Max Price</span>
-              <span className="text-[#C8430A]">₹{maxPrice}</span>
+              <span className="text-[#C8430A]">₹{effectiveMaxPrice}</span>
             </div>
             <input
               type="range"
               aria-label="Maximum price in rupees"
               min={100}
-              max={3000}
+              max={catalogMaxPrice}
               step={100}
-              value={maxPrice}
+              value={effectiveMaxPrice}
               onChange={(e) => {
                 setMaxPrice(Number(e.target.value));
                 setPage(1);

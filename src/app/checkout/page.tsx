@@ -65,14 +65,23 @@ export default function CheckoutPage() {
   } = useStore();
 
   const defaultAddr = addresses.find((a) => a.isDefault) ?? addresses[0];
-  const [selectedAddrId, setSelectedAddrId] = useState(defaultAddr?.id ?? "custom");
   const [deliveryMode, setDeliveryMode] = useState<"delivery" | "pickup">("delivery");
-  const [name, setName] = useState(defaultAddr?.name ?? customerProfile.name);
-  const [phone, setPhone] = useState(defaultAddr?.phone ?? customerProfile.phone);
-  const [email, setEmail] = useState(customerProfile.email);
-  const [address, setAddress] = useState(defaultAddr?.line ?? "");
-  const [city, setCity] = useState(defaultAddr?.city ?? customerProfile.city);
-  const [pincode, setPincode] = useState(defaultAddr?.pincode ?? savedPincode);
+  const [formDraft, setFormDraft] = useState<{
+    selectedAddrId?: string;
+    name?: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+    city?: string;
+    pincode?: string;
+  }>({});
+  const selectedAddrId = formDraft.selectedAddrId ?? defaultAddr?.id ?? "custom";
+  const name = formDraft.name ?? (defaultAddr?.name || customerProfile.name);
+  const phone = formDraft.phone ?? (defaultAddr?.phone || customerProfile.phone);
+  const email = formDraft.email ?? customerProfile.email;
+  const address = formDraft.address ?? (defaultAddr?.line || "");
+  const city = formDraft.city ?? (defaultAddr?.city || customerProfile.city);
+  const pincode = formDraft.pincode ?? (defaultAddr?.pincode || savedPincode);
   const [slot, setSlot] = useState("Morning (9 AM – 1 PM)");
   const [paymentMethod, setPaymentMethod] =
     useState<OrderRecord["paymentMethod"]>("Cash on Delivery");
@@ -110,14 +119,19 @@ export default function CheckoutPage() {
   }, []);
 
   const applySavedAddress = (addrId: string) => {
-    setSelectedAddrId(addrId);
     const found = addresses.find((a) => a.id === addrId);
     if (found) {
-      setName(found.name);
-      setPhone(found.phone);
-      setAddress(found.line);
-      setCity(found.city);
-      setPincode(found.pincode);
+      setFormDraft((d) => ({
+        ...d,
+        selectedAddrId: addrId,
+        name: found.name,
+        phone: found.phone,
+        address: found.line,
+        city: found.city,
+        pincode: found.pincode,
+      }));
+    } else {
+      setFormDraft((d) => ({ ...d, selectedAddrId: addrId }));
     }
   };
 
@@ -362,7 +376,7 @@ export default function CheckoutPage() {
                   required
                   autoComplete="name"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => setFormDraft((d) => ({ ...d, name: e.target.value }))}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                 />
               </div>
@@ -373,7 +387,7 @@ export default function CheckoutPage() {
                   required
                   autoComplete="tel"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => setFormDraft((d) => ({ ...d, phone: e.target.value }))}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                 />
               </div>
@@ -385,7 +399,7 @@ export default function CheckoutPage() {
                   required
                   autoComplete="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => setFormDraft((d) => ({ ...d, email: e.target.value }))}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                 />
               </div>
@@ -401,7 +415,7 @@ export default function CheckoutPage() {
                       required
                       autoComplete="street-address"
                       value={address}
-                      onChange={(e) => setAddress(e.target.value)}
+                      onChange={(e) => setFormDraft((d) => ({ ...d, address: e.target.value }))}
                       className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                     />
                   </div>
@@ -414,7 +428,7 @@ export default function CheckoutPage() {
                         aria-label="City"
                         autoComplete="address-level2"
                         value={city}
-                        onChange={(e) => setCity(e.target.value)}
+                        onChange={(e) => setFormDraft((d) => ({ ...d, city: e.target.value }))}
                         className="w-1/2 rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                       />
                       <input
@@ -424,7 +438,7 @@ export default function CheckoutPage() {
                         inputMode="numeric"
                         maxLength={6}
                         value={pincode}
-                        onChange={(e) => setPincode(e.target.value)}
+                        onChange={(e) => setFormDraft((d) => ({ ...d, pincode: e.target.value }))}
                         className="w-1/2 rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                       />
                     </div>
