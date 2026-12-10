@@ -6,7 +6,7 @@ import { useStore } from "@/context/StoreContext";
 import type { ShowroomConfig } from "@/store/useAppStore";
 
 export default function AdminSettingsPage() {
-  const { showroom, updateShowroom, showToast } = useStore();
+  const { showroom, updateShowroom, showToast, adminEmail } = useStore();
   const [gwInfo, setGwInfo] = useState<{ configured: boolean; mode: string }>({
     configured: false,
     mode: "DEMO",
@@ -223,9 +223,10 @@ export default function AdminSettingsPage() {
           <p className="text-xs text-[#5C554E] leading-relaxed">
             Set <code className="font-semibold text-[#1F1D1B]">RAZORPAY_KEY_ID</code>,{" "}
             <code className="font-semibold text-[#1F1D1B]">RAZORPAY_KEY_SECRET</code>, and{" "}
-            <code className="font-semibold text-[#1F1D1B]">RAZORPAY_WEBHOOK_SECRET</code> in{" "}
-            <code className="font-semibold text-[#1F1D1B]">.env</code> to enable live Razorpay UPI
-            &amp; Card Checkout. Webhook endpoint:{" "}
+            <code className="font-semibold text-[#1F1D1B]">RAZORPAY_WEBHOOK_SECRET</code> in
+            Firebase App Hosting Secret Manager and uncomment them in{" "}
+            <code className="font-semibold text-[#1F1D1B]">apphosting.yaml</code> to enable live
+            Razorpay UPI &amp; Card Checkout. Webhook endpoint:{" "}
             <code className="font-semibold text-[#C8430A]">/api/payments/webhook</code>.
           </p>
         </div>
@@ -301,35 +302,19 @@ export default function AdminSettingsPage() {
         </form>
 
         <div className="bg-white rounded-2xl border border-[#EEDCC9] p-6 space-y-3">
-          <h2 className="font-extrabold text-base text-[#1F1D1B]">Authorized Staff Accounts</h2>
+          <h2 className="font-extrabold text-base text-[#1F1D1B]">Authorized Admin Session</h2>
           <div className="divide-y divide-[#F3E5D5] text-xs">
-            {[
-              {
-                name: "Vetriivelan S.",
-                email: "admin@srivetrivinayakacrackers.in",
-                role: "Owner / Admin",
-              },
-              {
-                name: "Muthukumar R.",
-                email: "dispatch@srivetrivinayakacrackers.in",
-                role: "Dispatch Manager",
-              },
-              {
-                name: "Kavitha P.",
-                email: "support@srivetrivinayakacrackers.in",
-                role: "Enquiry Desk",
-              },
-            ].map((staff) => (
-              <div key={staff.email} className="py-3 flex items-center justify-between">
-                <div>
-                  <p className="font-bold text-[#1F1D1B]">{staff.name}</p>
-                  <p className="text-[#5C554E]">{staff.email}</p>
-                </div>
-                <span className="rounded-full bg-[#FEECE2] text-[#C8430A] px-3 py-1 font-bold">
-                  {staff.role}
-                </span>
+            <div className="py-3 flex items-center justify-between">
+              <div>
+                <p className="font-bold text-[#1F1D1B]">{showroom.shortName} Administrator</p>
+                <p className="text-[#5C554E]">
+                  {adminEmail || "admin@srivetrivinayakacrackers.in"}
+                </p>
               </div>
-            ))}
+              <span className="rounded-full bg-[#FEECE2] text-[#C8430A] px-3 py-1 font-bold">
+                Owner / Admin
+              </span>
+            </div>
           </div>
         </div>
       </div>

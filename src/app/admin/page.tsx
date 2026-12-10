@@ -24,29 +24,7 @@ import {
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/context/StoreContext";
-import { ADMIN_TREND_DATA } from "@/data/store";
 import { formatINR } from "@/lib/utils";
-
-const TREND_BY_RANGE: Record<string, { week: string; orders: number; enquiries: number }[]> = {
-  "Last 7 Days": [
-    { week: "Mon", orders: 6, enquiries: 11 },
-    { week: "Tue", orders: 9, enquiries: 14 },
-    { week: "Wed", orders: 8, enquiries: 12 },
-    { week: "Thu", orders: 12, enquiries: 18 },
-    { week: "Fri", orders: 15, enquiries: 21 },
-    { week: "Sat", orders: 19, enquiries: 26 },
-    { week: "Sun", orders: 14, enquiries: 19 },
-  ],
-  "Last 30 Days": ADMIN_TREND_DATA,
-  "Diwali Season 2026": [
-    { week: "Aug", orders: 42, enquiries: 88 },
-    { week: "Sep", orders: 96, enquiries: 164 },
-    { week: "Oct W1", orders: 138, enquiries: 210 },
-    { week: "Oct W2", orders: 184, enquiries: 275 },
-    { week: "Oct W3", orders: 245, enquiries: 340 },
-    { week: "Oct W4", orders: 312, enquiries: 410 },
-  ],
-};
 
 const BAR_COLORS = ["bg-[#C8430A]", "bg-[#D97706]", "bg-[#DC2626]", "bg-[#15803D]"];
 
@@ -60,10 +38,14 @@ export default function AdminDashboardPage() {
     whatsappClicks,
     adminActivity,
   } = useStore();
-  const [range, setRange] = useState("Last 30 Days");
+  const [range, setRange] = useState("Recent Activity");
 
-  const totalRevenue = orders.reduce((s, o) => s + o.total, 0);
-  const pendingOrders = orders.filter(
+  const activeOrders = useMemo(
+    () => orders.filter((o) => o.status !== "Cancelled"),
+    [orders]
+  );
+  const totalRevenue = activeOrders.reduce((s, o) => s + o.total, 0);
+  const pendingOrders = activeOrders.filter(
     (o) => o.status === "Pending" || o.status === "Confirmed" || o.status === "Packed"
   ).length;
   const lowStockCount = products.filter((p) => p.stock <= 12).length;
@@ -71,20 +53,13 @@ export default function AdminDashboardPage() {
 
   const topCategories = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const ord of orders) {
+    for (const ord of activeOrders) {
       for (const item of ord.items) {
         counts.set(item.category, (counts.get(item.category) ?? 0) + item.qty * item.unitPrice);
       }
     }
     const totalVal = Array.from(counts.values()).reduce((s, v) => s + v, 0);
-    if (totalVal === 0) {
-      return [
-        { name: "Gift Collections", pct: 34 },
-        { name: "Sparklers", pct: 26 },
-        { name: "Fountains", pct: 22 },
-        { name: "Flower Pots", pct: 18 },
-      ];
-    }
+    if (totalVal === 0) return [];
     return Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1])
       .slice(0, 4)
@@ -92,19 +67,43 @@ export default function AdminDashboardPage() {
         name,
         pct: Math.max(1, Math.round((val / totalVal) * 100)),
       }));
-  }, [orders]);
+  }, [activeOrders]);
+
+  const chartData = useMemo(() => {
+    const byDate = new Map<string, { week: string; orders: number; enquiries: number; ts: number }>();
+    const parseDateTs = (d: string) => {
+      const parsed = Date.parse(d);
+      return Number.isNaN(parsed) ? 0 : parsed;
+    };
+    for (const o of activeOrders) {
+      const key = o.date || "Recent";
+      const cur = byDate.get(key) ?? { week: key, orders: 0, enquiries: 0, ts: parseDateTs(key) };
+      cur.orders += 1;
+      byDate.set(key, cur);
+    }
+    for (const e of enquiries) {
+      const key = e.date || "Recent";
+      const cur = byDate.get(key) ?? { week: key, orders: 0, enquiries: 0, ts: parseDateTs(key) };
+      cur.enquiries += 1;
+      byDate.set(key, cur);
+    }
+    const maxItems = range === "Last 7 Days" ? 7 : 12;
+    return Array.from(byDate.values())
+      .sort((a, b) => a.ts - b.ts)
+      .slice(-maxItems);
+  }, [activeOrders, enquiries, range]);
 
   const kpis = [
     {
       label: "Total Revenue",
       value: formatINR(totalRevenue),
-      sub: `From ${orders.length} orders`,
+      sub: `From ${activeOrders.length} active orders`,
       subColor: "text-[#15803D]",
       icon: IndianRupee,
     },
     {
       label: "Total Orders",
-      value: String(orders.length),
+      value: String(activeOrders.length),
       sub: "Direct e-commerce orders",
       subColor: "text-[#15803D]",
       icon: ShoppingCart,
@@ -153,8 +152,6 @@ export default function AdminDashboardPage() {
     },
   ];
 
-  const chartData = TREND_BY_RANGE[range] ?? ADMIN_TREND_DATA;
-
   return (
     <AdminShell>
       <div className="space-y-6">
@@ -176,8 +173,7 @@ export default function AdminDashboardPage() {
               className="rounded-xl border border-[#EEDCC9] bg-white px-3.5 py-2.5 text-xs font-bold text-[#1F1D1B]"
             >
               <option>Last 7 Days</option>
-              <option>Last 30 Days</option>
-              <option>Diwali Season 2026</option>
+              <option>Recent Activity</option>
             </select>
             <Link
               href="/admin/products"
@@ -226,23 +222,29 @@ export default function AdminDashboardPage() {
             </div>
 
             <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#F3E5D5" vertical={false} />
-                  <XAxis dataKey="week" tick={{ fontSize: 12, fill: "#5C554E" }} />
-                  <YAxis tick={{ fontSize: 12, fill: "#5C554E" }} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#FFFFFF",
-                      borderColor: "#EEDCC9",
-                      borderRadius: "12px",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Bar dataKey="orders" name="Orders" fill="#C8430A" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="enquiries" name="Enquiries" fill="#D97706" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+              {chartData.length === 0 ? (
+                <div className="h-full flex items-center justify-center rounded-2xl bg-[#FFF7EE] border border-[#F3E5D5] text-xs text-[#5C554E]">
+                  No live orders or enquiries yet — trend bars will populate automatically as customer activity arrives.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#F3E5D5" vertical={false} />
+                    <XAxis dataKey="week" tick={{ fontSize: 12, fill: "#5C554E" }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "#5C554E" }} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "#FFFFFF",
+                        borderColor: "#EEDCC9",
+                        borderRadius: "12px",
+                        fontSize: "12px",
+                      }}
+                    />
+                    <Bar dataKey="orders" name="Orders" fill="#C8430A" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="enquiries" name="Enquiries" fill="#D97706" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </div>
 
@@ -254,22 +256,28 @@ export default function AdminDashboardPage() {
               </p>
             </div>
 
-            <div className="space-y-4">
-              {topCategories.map((row, idx) => (
-                <div key={row.name} className="space-y-1.5">
-                  <div className="flex justify-between text-xs font-bold text-[#1F1D1B]">
-                    <span>{row.name}</span>
-                    <span>{row.pct}%</span>
+            {topCategories.length === 0 ? (
+              <p className="text-xs text-[#5C554E] py-6">
+                No completed orders yet. Category breakdown will appear once orders are placed.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {topCategories.map((row, idx) => (
+                  <div key={row.name} className="space-y-1.5">
+                    <div className="flex justify-between text-xs font-bold text-[#1F1D1B]">
+                      <span>{row.name}</span>
+                      <span>{row.pct}%</span>
+                    </div>
+                    <div className="h-2.5 w-full rounded-full bg-[#F3E5D5] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${BAR_COLORS[idx % BAR_COLORS.length]}`}
+                        style={{ width: `${row.pct}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-2.5 w-full rounded-full bg-[#F3E5D5] overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${BAR_COLORS[idx % BAR_COLORS.length]}`}
-                      style={{ width: `${row.pct}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

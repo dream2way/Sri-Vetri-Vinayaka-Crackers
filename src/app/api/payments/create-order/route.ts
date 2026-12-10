@@ -49,6 +49,14 @@ export async function POST(request: Request) {
 
     const isPickup = body.deliveryMode === "pickup";
     const isCod = body.paymentMethod === "Cash on Delivery";
+    const deliveryAddress = String(body.address || "").trim();
+    if (!isPickup && !deliveryAddress) {
+      return NextResponse.json(
+        { error: "Delivery address is required for parcel dispatch." },
+        { status: 400 }
+      );
+    }
+
     const cfg = getRazorpayConfig();
     if (!isCod && !cfg.configured && !cfg.demoAllowed) {
       return NextResponse.json(
@@ -89,9 +97,9 @@ export async function POST(request: Request) {
       city: isPickup
         ? "Sivakasi (Showroom Pickup)"
         : String(body.city || "Madurai").trim(),
-      address: String(
-        body.address || "42 Festival Bazaar Road, Sivakasi"
-      ).trim(),
+      address: isPickup
+        ? deliveryAddress || "Sivakasi Showroom Pickup"
+        : deliveryAddress,
       pincode: isPickup ? "626123" : String(body.pincode || "625001").trim(),
       paymentMethod: String(
         body.paymentMethod || "UPI"

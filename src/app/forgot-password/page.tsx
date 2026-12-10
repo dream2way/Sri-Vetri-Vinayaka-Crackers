@@ -172,7 +172,7 @@ export default function ForgotPasswordPage() {
                   autoComplete="username"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="karthik@example.com"
+                  placeholder="you@example.com or +91 98765 43210"
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                 />
               </div>

@@ -64,7 +64,7 @@ ${notes ? `Notes: ${notes}` : ""}
 
   const handleSubmitEnquiry = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!consent || selectedProducts.length === 0) return;
+    if (!consent || selectedProducts.length === 0 || !phone.trim()) return;
     const id = generateEnquiryId();
     addEnquiry({
       id,
@@ -73,8 +73,8 @@ ${notes ? `Notes: ${notes}` : ""}
         month: "short",
         year: "numeric",
       }),
-      customerName: fullName || "Guest Customer",
-      phone: phone || "+91 98765 43210",
+      customerName: fullName.trim() || "Guest Customer",
+      phone: phone.trim(),
       city: city || "Sivakasi",
       channel: "Web Form",
       status: "New",
