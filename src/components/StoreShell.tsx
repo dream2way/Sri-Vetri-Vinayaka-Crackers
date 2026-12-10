@@ -7,7 +7,7 @@ import { Footer } from "@/components/Footer";
 import { CartDrawer } from "@/components/CartDrawer";
 import { FloatingActions } from "@/components/FloatingActions";
 
-const MINIMAL_SHELL_PREFIXES = ["/admin", "/login", "/register", "/forgot-password"];
+const MINIMAL_SHELL_PREFIXES = ["/admin", "/account", "/login", "/register", "/forgot-password"];
 
 export function StoreShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

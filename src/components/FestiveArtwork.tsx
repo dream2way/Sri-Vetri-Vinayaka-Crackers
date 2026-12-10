@@ -68,6 +68,15 @@ const PALETTES: Record<
   },
 };
 
+const BUILTIN_ART_SLUGS = new Set([
+  "sparklers",
+  "flower-pots",
+  "ground-chakkars",
+  "fountains",
+  "assorted",
+  "gift-boxes",
+]);
+
 export function ProductArtwork({
   categorySlug,
   variant = "gold",
@@ -80,6 +89,8 @@ export function ProductArtwork({
   badgeText?: string;
 }) {
   const p = PALETTES[variant];
+  const isCustomSlug = !BUILTIN_ART_SLUGS.has(categorySlug);
+  const gradId = `g-${String(categorySlug).replace(/[^a-zA-Z0-9_-]/g, "")}-${variant}`;
 
   return (
     <div
@@ -93,12 +104,12 @@ export function ProductArtwork({
       {/* Decorative festive dots */}
       <svg viewBox="0 0 220 180" className="w-full h-full relative z-10 p-4" aria-hidden="true">
         <defs>
-          <radialGradient id={`g-${categorySlug}-${variant}`} cx="50%" cy="45%" r="50%">
+          <radialGradient id={gradId} cx="50%" cy="45%" r="50%">
             <stop offset="0%" stopColor={p.spark} stopOpacity="0.95" />
             <stop offset="100%" stopColor={p.glow} stopOpacity="0" />
           </radialGradient>
         </defs>
-        <circle cx="110" cy="82" r="56" fill={`url(#g-${categorySlug}-${variant})`} />
+        <circle cx="110" cy="82" r="56" fill={`url(#${gradId})`} />
         <circle cx="38" cy="36" r="2.2" fill={p.secondary} opacity="0.55" />
         <circle cx="182" cy="44" r="2.6" fill={p.primary} opacity="0.45" />
         <circle cx="46" cy="140" r="2" fill={p.primary} opacity="0.4" />
@@ -190,6 +201,20 @@ export function ProductArtwork({
             <rect x="60" y="96" width="100" height="10" fill="#FDE68A" />
             <circle cx="110" cy="101" r="11" fill="#FFFBEB" stroke="#D97706" strokeWidth="2.5" />
             <path d="M110 94L112 99L117 101L112 103L110 108L108 103L103 101L108 99L110 94Z" fill="#C8430A" />
+          </g>
+        )}
+
+        {isCustomSlug && (
+          <g>
+            <path
+              d="M110 34V66M110 110V142M58 88H90M130 88H162M73 51L95 73M125 103L147 125M147 51L125 73M95 103L73 125"
+              stroke={p.secondary}
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeDasharray="4 4"
+            />
+            <circle cx="110" cy="88" r="18" fill={p.primary} stroke="#FEF3C7" strokeWidth="2.5" />
+            <path d="M110 75L113.5 84.5L123 88L113.5 91.5L110 101L106.5 91.5L97 88L106.5 84.5L110 75Z" fill="#FEF3C7" />
           </g>
         )}
       </svg>

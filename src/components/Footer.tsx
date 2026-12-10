@@ -89,7 +89,7 @@ export function Footer() {
 
         <div className="mt-10 pt-6 border-t border-[#EEDCC9] flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-[#5C554E]">
           <p>
-            © 2026 {showroom.brandName}. GSTIN: {showroom.gstin} • Outdoor celebratory use
+            © {new Date().getFullYear()} {showroom.brandName}. GSTIN: {showroom.gstin} • Outdoor celebratory use
             only.
           </p>
           <div className="flex items-center gap-4">

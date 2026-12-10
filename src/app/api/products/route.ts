@@ -3,6 +3,7 @@ import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { getSessionUser } from "@/lib/auth";
 import { serializeProduct, type DbProduct } from "@/lib/serializers";
+import { slugify } from "@/lib/utils";
 import type { CategorySlug, Product } from "@/data/store";
 
 export async function GET() {
@@ -32,13 +33,7 @@ export async function POST(request: Request) {
     const id = String(p.id || `prod-${Date.now()}`);
     const name = String(p.name || "").trim();
     const sku = String(p.sku || "").trim();
-    const slug = String(
-      p.slug ||
-        name
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "")
-    ).trim();
+    const slug = slugify(String(p.slug || name));
 
     if (!name || !sku || !slug) {
       return NextResponse.json(

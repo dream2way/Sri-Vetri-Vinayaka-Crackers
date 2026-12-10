@@ -40,6 +40,7 @@ export default function ProductDetailsPage({
     trackWhatsappClick,
     addProductReview,
     customerProfile,
+    showToast,
   } = useStore();
 
   const product = products.find(
@@ -257,7 +258,14 @@ export default function ProductDetailsPage({
                   <button
                     key={tier.label}
                     type="button"
-                    onClick={() => setQty(Math.min(product.stock || 1, tier.minQty))}
+                    onClick={() => {
+                      if (product.stock > 0 && product.stock < tier.minQty) {
+                        showToast(
+                          `Only ${product.stock} boxes in stock — ${tier.label} requires ${tier.minQty}+ boxes.`
+                        );
+                      }
+                      setQty(Math.min(product.stock || 1, tier.minQty));
+                    }}
                     className={`rounded-xl border p-2.5 text-center transition-colors cursor-pointer ${
                       isActive
                         ? "border-[#C8430A] bg-[#FEECE2]"

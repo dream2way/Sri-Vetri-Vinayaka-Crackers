@@ -3,6 +3,7 @@ import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { getSessionUser } from "@/lib/auth";
 import { serializeCategory } from "@/lib/serializers";
+import { slugify } from "@/lib/utils";
 import type { Category } from "@/data/store";
 
 export async function GET() {
@@ -29,13 +30,7 @@ export async function POST(request: Request) {
     const db = getDb();
     const body = await request.json();
     const name = String(body.name || "").trim();
-    const slug = String(
-      body.slug ||
-        name
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "")
-    ).trim();
+    const slug = slugify(String(body.slug || name));
 
     if (!name || !slug) {
       return NextResponse.json(
@@ -63,6 +58,22 @@ export async function POST(request: Request) {
     const ref = db.collection(COLLECTIONS.categories).doc(slug);
     const existing = await ref.get();
     await ref.set(data);
+
+    if (existing.exists) {
+      const attached = await db
+        .collection(COLLECTIONS.products)
+        .where("categorySlug", "==", slug)
+        .get();
+      if (!attached.empty) {
+        const batch = db.batch();
+        for (const doc of attached.docs) {
+          if (doc.data().categoryName !== data.name) {
+            batch.update(doc.ref, { categoryName: data.name });
+          }
+        }
+        await batch.commit();
+      }
+    }
 
     await logAdminActivity({
       title: `${existing.exists ? "Updated" : "Created"} category "${data.name}"`,

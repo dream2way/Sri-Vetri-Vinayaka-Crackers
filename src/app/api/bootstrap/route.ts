@@ -116,7 +116,9 @@ export async function GET() {
         .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
 
       customers = dbUsers.map((u) => {
-        const userOrders = rawOrders.filter((o) => o.userId === u.id);
+        const userOrders = rawOrders.filter(
+          (o) => o.userId === u.id && o.status !== "Cancelled"
+        );
         return {
           id: u.id,
           name: String(u.name || ""),

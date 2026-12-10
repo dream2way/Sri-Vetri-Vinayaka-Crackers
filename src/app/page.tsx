@@ -21,7 +21,7 @@ import { ProductCard } from "@/components/ProductCard";
 import { formatINR } from "@/lib/utils";
 
 export default function HomePage() {
-  const { products, categories, showroom } = useStore();
+  const { products, categories, showroom, trackWhatsappClick } = useStore();
   const featuredProducts = products.filter((p) => p.status === "Published" && p.featured).slice(0, 4);
 
   return (
@@ -339,6 +339,7 @@ export default function HomePage() {
                 href={`https://wa.me/${showroom.whatsappNumber}`}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={trackWhatsappClick}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white font-bold text-sm px-5 py-3 transition-colors"
               >
                 <MessageCircle className="w-4 h-4" /> Chat on WhatsApp
