@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       paymentId: razorpayPaymentId,
       signature: razorpaySignature,
       paymentStatus: "Paid",
-      couponCode: body.couponCode ? String(body.couponCode) : null,
+      couponCode: existing.couponCode ?? null,
       activityBy: cfg.configured
         ? "Razorpay Checkout"
         : "Demo Gateway Checkout",

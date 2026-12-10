@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { getSessionUser } from "@/lib/auth";
+import { normalizeIndianPhone } from "@/lib/utils";
 import type { DbUser } from "@/lib/serializers";
 
 export async function PATCH(request: Request) {
@@ -20,7 +21,11 @@ export async function PATCH(request: Request) {
 
     const patch: Record<string, unknown> = {};
     if (body.name !== undefined) patch.name = String(body.name);
-    if (body.phone !== undefined) patch.phone = String(body.phone);
+    if (body.phone !== undefined) {
+      const nextPhone = String(body.phone).trim();
+      patch.phone = nextPhone;
+      patch.phoneNormalized = normalizeIndianPhone(nextPhone);
+    }
     if (body.city !== undefined) patch.city = String(body.city);
     if (body.whatsappConsent !== undefined) {
       patch.whatsappConsent = Boolean(body.whatsappConsent);

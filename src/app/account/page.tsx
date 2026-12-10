@@ -68,12 +68,10 @@ export default function CustomerAccountPage() {
   const [profileDraft, setProfileDraft] = useState<{
     name?: string;
     phone?: string;
-    email?: string;
     city?: string;
   }>({});
   const profileName = profileDraft.name ?? customerProfile.name;
   const profilePhone = profileDraft.phone ?? customerProfile.phone;
-  const profileEmail = profileDraft.email ?? customerProfile.email;
   const profileCity = profileDraft.city ?? customerProfile.city;
 
   // Add address form state
@@ -91,7 +89,6 @@ export default function CustomerAccountPage() {
     const res = await updateCustomerProfile({
       name: profileName,
       phone: profilePhone,
-      email: profileEmail,
       city: profileCity,
     });
     if (res.ok) setProfileDraft({});
@@ -361,24 +358,32 @@ export default function CustomerAccountPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-2 pt-2">
-                    {steps.map((step, idx) => (
-                      <div key={step} className="space-y-1">
-                        <div
-                          className={`h-2 rounded-full ${
-                            idx <= currentIdx ? "bg-[#15803D]" : "bg-[#F3E5D5]"
-                          }`}
-                        />
-                        <p
-                          className={`text-[11px] font-bold ${
-                            idx <= currentIdx ? "text-[#15803D]" : "text-[#8C8278]"
-                          }`}
-                        >
-                          {step}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
+                  {ord.status === "Cancelled" ? (
+                    <div className="pt-2">
+                      <span className="inline-flex items-center rounded-full bg-[#B91C1C]/10 px-3 py-1 text-xs font-bold text-[#B91C1C]">
+                        Order Cancelled
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-4 gap-2 pt-2">
+                      {steps.map((step, idx) => (
+                        <div key={step} className="space-y-1">
+                          <div
+                            className={`h-2 rounded-full ${
+                              idx <= currentIdx ? "bg-[#15803D]" : "bg-[#F3E5D5]"
+                            }`}
+                          />
+                          <p
+                            className={`text-[11px] font-bold ${
+                              idx <= currentIdx ? "text-[#15803D]" : "text-[#8C8278]"
+                            }`}
+                          >
+                            {step}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -463,10 +468,11 @@ export default function CustomerAccountPage() {
                     <div className="flex gap-2">
                       <button
                         type="button"
+                        disabled={p.stock === 0}
                         onClick={() => addToCart(p.id, 1)}
-                        className="flex-1 rounded-xl bg-[#C8430A] text-white font-bold text-xs py-2.5 cursor-pointer"
+                        className="flex-1 rounded-xl bg-[#C8430A] text-white font-bold text-xs py-2.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        Move to Cart
+                        {p.stock === 0 ? "Out of Stock" : "Move to Cart"}
                       </button>
                       <button
                         type="button"
@@ -608,12 +614,15 @@ export default function CustomerAccountPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="prof-email" className="block text-xs font-bold mb-1">Email Address</label>
+                <label htmlFor="prof-email" className="block text-xs font-bold mb-1">
+                  Email Address (Login ID)
+                </label>
                 <input
                   id="prof-email"
-                  value={profileEmail}
-                  onChange={(e) => setProfileDraft((d) => ({ ...d, email: e.target.value }))}
-                  className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
+                  value={customerProfile.email}
+                  readOnly
+                  aria-readonly="true"
+                  className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE]/60 px-3 py-2.5 text-sm text-[#5C554E] cursor-not-allowed"
                 />
               </div>
               <div>

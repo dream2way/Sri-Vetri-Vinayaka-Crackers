@@ -3,7 +3,7 @@ import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { getSessionUser } from "@/lib/auth";
 import { serializeProduct, type DbProduct } from "@/lib/serializers";
-import { slugify } from "@/lib/utils";
+import { sanitizeSafeUrl, slugify } from "@/lib/utils";
 import type { CategorySlug, Product } from "@/data/store";
 
 export async function GET() {
@@ -89,6 +89,37 @@ export async function POST(request: Request) {
       );
     }
 
+    const rawTiers = Array.isArray(p.bulkTiers) ? p.bulkTiers : [];
+    const bulkTiers: Product["bulkTiers"] = [];
+    for (const t of rawTiers) {
+      const minQty = Number((t as { minQty?: unknown }).minQty);
+      const unitPrice = Number((t as { unitPrice?: unknown }).unitPrice);
+      const label = String((t as { label?: unknown }).label || "").trim();
+      if (
+        !Number.isFinite(minQty) ||
+        minQty < 1 ||
+        !Number.isFinite(unitPrice) ||
+        unitPrice <= 0
+      ) {
+        return NextResponse.json(
+          { error: "Bulk tier quantities must be >= 1 and unit prices > 0." },
+          { status: 400 }
+        );
+      }
+      bulkTiers.push({
+        minQty: Math.floor(minQty),
+        label: label || `${Math.floor(minQty)}+ Boxes`,
+        unitPrice,
+      });
+    }
+
+    const imageUrl = sanitizeSafeUrl(p.imageUrl, "");
+    const galleryImages = Array.isArray(p.galleryImages)
+      ? p.galleryImages
+          .map((g: unknown) => sanitizeSafeUrl(g, ""))
+          .filter(Boolean)
+      : [];
+
     const saved: DbProduct = {
       id,
       slug,
@@ -118,11 +149,9 @@ export async function POST(request: Request) {
       rating: existing?.rating ?? 4.8,
       reviewCount: existing?.reviewCount ?? 0,
       artVariant: String(p.artVariant || "gold") as Product["artVariant"],
-      imageUrl: String(p.imageUrl || ""),
-      galleryImages: Array.isArray(p.galleryImages)
-        ? p.galleryImages.map(String)
-        : [],
-      bulkTiers: Array.isArray(p.bulkTiers) ? p.bulkTiers : [],
+      imageUrl,
+      galleryImages,
+      bulkTiers,
       specs: Array.isArray(p.specs) ? p.specs : [],
       reviews: existing?.reviews ?? [],
       createdAtMs: existing?.createdAtMs ?? Date.now(),

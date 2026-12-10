@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { MessageCircle, Search } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/context/StoreContext";
+import { formatWhatsappNumber } from "@/lib/utils";
 import type { EnquiryRecord } from "@/data/store";
 
 const TABS: ("All" | EnquiryRecord["status"])[] = [
@@ -63,7 +64,7 @@ export default function AdminEnquiriesPage() {
     if (res.ok) setDraft(null);
   };
 
-  const replyPhone = selected?.phone.replace(/\D/g, "") || showroom.whatsappNumber;
+  const replyPhone = formatWhatsappNumber(selected?.phone, showroom.whatsappNumber);
   const replyHref = selected
     ? `https://wa.me/${replyPhone}?text=${encodeURIComponent(
         `Hello ${selected.customerName}, regarding your ${showroom.brandName} enquiry (${selected.id}) for ${selected.itemNames.join(", ")}:`

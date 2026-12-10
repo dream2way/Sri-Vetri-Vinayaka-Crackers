@@ -16,7 +16,12 @@ export function StoreShell({ children }: { children: React.ReactNode }) {
   );
 
   if (isMinimalShell) {
-    return <>{children}</>;
+    return (
+      <>
+        {children}
+        {pathname.startsWith("/account") && <CartDrawer />}
+      </>
+    );
   }
 
   return (

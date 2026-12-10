@@ -10,6 +10,32 @@ export function slugify(raw: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+export function normalizeIndianPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith("0")) {
+    return digits.slice(1);
+  }
+  return digits;
+}
+
+export function formatWhatsappNumber(raw: string | undefined, fallback: string): string {
+  const digits = (raw || "").replace(/\D/g, "");
+  if (!digits) return fallback.replace(/\D/g, "");
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
+}
+
+export function sanitizeSafeUrl(raw: unknown, fallback = ""): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (s.startsWith("/") && !s.startsWith("//")) return s;
+  if (/^https?:\/\//i.test(s)) return s;
+  return fallback;
+}
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }

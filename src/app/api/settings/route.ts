@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { getSessionUser } from "@/lib/auth";
+import { sanitizeSafeUrl } from "@/lib/utils";
 
 export async function PATCH(request: Request) {
   try {
@@ -39,7 +40,13 @@ export async function PATCH(request: Request) {
 
     for (const field of stringFields) {
       if (body[field] !== undefined) {
-        patch[field] = String(body[field]);
+        if (field === "specialOfferCtaLink") {
+          patch[field] = sanitizeSafeUrl(body[field], "/shop") || "/shop";
+        } else if (field === "specialOfferImageUrl") {
+          patch[field] = sanitizeSafeUrl(body[field], "");
+        } else {
+          patch[field] = String(body[field]);
+        }
       }
     }
     if (body.specialOfferEnabled !== undefined) {

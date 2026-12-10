@@ -505,9 +505,10 @@ export const useAppStore = create<AppStoreState>()(
             if (!orderedItem) return p;
             return { ...p, stock: Math.max(0, p.stock - orderedItem.qty) };
           }),
-          coupons: appliedCode
-            ? s.coupons.map((c) => (c.code === appliedCode ? { ...c, uses: c.uses + 1 } : c))
-            : s.coupons,
+          coupons:
+            appliedCode && order.discount > 0
+              ? s.coupons.map((c) => (c.code === appliedCode ? { ...c, uses: c.uses + 1 } : c))
+              : s.coupons,
         }));
       },
 

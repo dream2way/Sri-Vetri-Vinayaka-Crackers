@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { normalizeIndianPhone } from "@/lib/utils";
 import {
   hashPassword,
   verifyPassword,
@@ -10,17 +11,6 @@ import {
   clearSessionCookie,
 } from "@/lib/auth";
 import type { DbUser } from "@/lib/serializers";
-
-function normalizePhone(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length === 12 && digits.startsWith("91")) {
-    return digits.slice(2);
-  }
-  if (digits.length === 11 && digits.startsWith("0")) {
-    return digits.slice(1);
-  }
-  return digits;
-}
 
 export async function POST(request: Request) {
   try {
@@ -56,7 +46,7 @@ export async function POST(request: Request) {
       const city = String(body.city || "Sivakasi").trim();
       const isPhone = /^\+?\d[\d\s-]{6,}$/.test(identifier);
       const rawPhone = isPhone ? identifier : String(body.phone || "").trim();
-      const phoneNormalized = normalizePhone(rawPhone);
+      const phoneNormalized = normalizeIndianPhone(rawPhone);
       const email = isPhone
         ? `${phoneNormalized || identifier.replace(/\D/g, "")}@customer.svv.in`
         : identifier.toLowerCase();
@@ -154,7 +144,7 @@ export async function POST(request: Request) {
     }
 
     if (!user) {
-      const norm = normalizePhone(identifier);
+      const norm = normalizeIndianPhone(identifier);
       if (norm.length >= 10) {
         const byNorm = await db
           .collection(COLLECTIONS.users)
