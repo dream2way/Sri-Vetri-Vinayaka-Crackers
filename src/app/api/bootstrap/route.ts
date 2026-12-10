@@ -16,6 +16,20 @@ import {
 import type { Category, CouponRecord } from "@/data/store";
 import { normalizeIndianPhone } from "@/lib/utils";
 
+function formatRelativeTime(createdAtMs: unknown, fallback: string): string {
+  const ts = Number(createdAtMs || 0);
+  if (!Number.isFinite(ts) || ts <= 0) return fallback || "Just now";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "Just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay === 1) return "Yesterday";
+  return `${diffDay}d ago`;
+}
+
 export const dynamic = "force-dynamic";
 
 export async function GET() {
@@ -42,9 +56,11 @@ export async function GET() {
       .sort((a, b) => Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0))
       .map((p) => serializeProduct(p))
       .filter((p) => isAdmin || p.status === "Published");
-    const coupons = couponsSnap.docs.map((d) =>
-      serializeCoupon({ code: d.id, ...(d.data() as Partial<CouponRecord>) })
-    );
+    const coupons = couponsSnap.docs
+      .map((d) =>
+        serializeCoupon({ code: d.id, ...(d.data() as Partial<CouponRecord>) })
+      )
+      .filter((c) => isAdmin || c.status === "Active");
 
     let orders: ReturnType<typeof serializeOrder>[] = [];
     let enquiries: ReturnType<typeof serializeEnquiry>[] = [];
@@ -103,13 +119,14 @@ export async function GET() {
           title: string;
           by: string;
           time: string;
+          createdAtMs?: number;
           dotColor?: string;
         };
         return {
           id: a.id || d.id,
           title: a.title,
           by: a.by,
-          time: a.time,
+          time: formatRelativeTime(a.createdAtMs, a.time),
           dotColor: a.dotColor || "bg-[#C8430A]",
         };
       });
@@ -119,9 +136,23 @@ export async function GET() {
         .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
 
       customers = dbUsers.map((u) => {
+        const normPhone = u.phone ? normalizeIndianPhone(u.phone) : "";
         const userOrders = rawOrders.filter(
-          (o) => o.userId === u.id && o.status !== "Cancelled"
+          (o) =>
+            o.userId === u.id &&
+            o.status !== "Cancelled" &&
+            !(
+              o.status === "Pending" &&
+              o.paymentStatus !== "COD Pending" &&
+              o.paymentStatus !== "Paid"
+            )
         );
+        const userEnquiriesCount = enquiries.filter((e) => {
+          if (normPhone.length >= 10) {
+            return normalizeIndianPhone(e.phone) === normPhone;
+          }
+          return Boolean(u.phone) && e.phone === u.phone;
+        }).length;
         return {
           id: u.id,
           name: String(u.name || ""),
@@ -129,7 +160,7 @@ export async function GET() {
           phone: String(u.phone || ""),
           city: String(u.city || ""),
           ordersCount: userOrders.length,
-          enquiriesCount: enquiries.filter((e) => e.phone === u.phone).length,
+          enquiriesCount: userEnquiriesCount,
           totalSpent: userOrders.reduce((s, o) => s + Number(o.total || 0), 0),
           joinedDate: String(u.joinedDate || ""),
           whatsappConsent: Boolean(u.whatsappConsent),

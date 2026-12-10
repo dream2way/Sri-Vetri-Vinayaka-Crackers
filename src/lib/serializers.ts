@@ -15,6 +15,7 @@ export interface DbUser {
   city: string;
   passwordHash: string;
   role: "CUSTOMER" | "ADMIN";
+  tokenVersion?: number;
   whatsappConsent: boolean;
   offerAlerts: boolean;
   joinedDate: string;
@@ -103,6 +104,7 @@ export function serializeOrder(o: Partial<DbOrder> & { id: string }): OrderRecor
     paymentStatus: (o.paymentStatus || "Awaiting Gateway") as OrderRecord["paymentStatus"],
     status: (o.status || "Pending") as OrderRecord["status"],
     trackingNumber: o.trackingNumber || undefined,
+    deliverySlot: o.deliverySlot || undefined,
     razorpayOrderId: o.razorpayOrderId || undefined,
     razorpayPaymentId: o.razorpayPaymentId || undefined,
     gatewayMode: o.gatewayMode || undefined,

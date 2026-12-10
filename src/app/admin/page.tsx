@@ -39,9 +39,21 @@ export default function AdminDashboardPage() {
     adminActivity,
   } = useStore();
   const [range, setRange] = useState("Recent Activity");
+  const [sevenDaysAgoTs] = useState(() =>
+    Date.parse(new Date(Date.now() - 7 * 86400_000).toDateString())
+  );
 
   const activeOrders = useMemo(
-    () => orders.filter((o) => o.status !== "Cancelled"),
+    () =>
+      orders.filter(
+        (o) =>
+          o.status !== "Cancelled" &&
+          !(
+            o.status === "Pending" &&
+            o.paymentStatus !== "COD Pending" &&
+            o.paymentStatus !== "Paid"
+          )
+      ),
     [orders]
   );
   const totalRevenue = activeOrders.reduce((s, o) => s + o.total, 0);
@@ -87,11 +99,12 @@ export default function AdminDashboardPage() {
       cur.enquiries += 1;
       byDate.set(key, cur);
     }
-    const maxItems = range === "Last 7 Days" ? 7 : 12;
-    return Array.from(byDate.values())
-      .sort((a, b) => a.ts - b.ts)
-      .slice(-maxItems);
-  }, [activeOrders, enquiries, range]);
+    const cutoff = range === "Last 7 Days" ? sevenDaysAgoTs : 0;
+    const sorted = Array.from(byDate.values()).sort((a, b) => a.ts - b.ts);
+    const windowed =
+      cutoff > 0 ? sorted.filter((entry) => entry.ts === 0 || entry.ts >= cutoff) : sorted;
+    return windowed.slice(range === "Last 7 Days" ? -7 : -12);
+  }, [activeOrders, enquiries, range, sevenDaysAgoTs]);
 
   const kpis = [
     {

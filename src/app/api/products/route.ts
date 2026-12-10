@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
-import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
+import {
+  COLLECTIONS,
+  getDb,
+  logAdminActivity,
+  syncCategoryMetrics,
+} from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { getSessionUser } from "@/lib/auth";
 import { serializeProduct, type DbProduct } from "@/lib/serializers";
-import { sanitizeSafeUrl, slugify } from "@/lib/utils";
+import { isValidDocId, sanitizeSafeUrl, slugify } from "@/lib/utils";
 import type { CategorySlug, Product } from "@/data/store";
 
 export async function GET() {
@@ -40,15 +45,18 @@ export async function POST(request: Request) {
     }
 
     const db = getDb();
-    const p = await request.json();
-    const id = String(p.id || `prod-${Date.now()}`);
+    const p = await request.json().catch(() => null);
+    if (!p || typeof p !== "object") {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
+    const id = String(p.id || `prod-${Date.now()}`).trim();
     const name = String(p.name || "").trim();
     const sku = String(p.sku || "").trim();
     const slug = slugify(String(p.slug || name));
 
-    if (!name || !sku || !slug) {
+    if (!name || !sku || !slug || !isValidDocId(id)) {
       return NextResponse.json(
-        { error: "Product name, SKU, and URL slug are required." },
+        { error: "Product name, SKU, URL slug, and valid ID are required." },
         { status: 400 }
       );
     }
@@ -91,35 +99,68 @@ export async function POST(request: Request) {
       mrp <= 0 ||
       !Number.isFinite(price) ||
       price <= 0 ||
-      !Number.isFinite(stock) ||
+      price > mrp ||
+      !Number.isInteger(stock) ||
       stock < 0
     ) {
       return NextResponse.json(
-        { error: "MRP and selling price must be > 0, and stock must be >= 0." },
+        {
+          error:
+            "MRP and selling price must be > 0 (price <= MRP), and stock must be a whole number >= 0.",
+        },
         { status: 400 }
       );
     }
 
+    const categorySlug = String(p.categorySlug || "").trim();
+    if (!categorySlug || !isValidDocId(categorySlug)) {
+      return NextResponse.json(
+        { error: "A valid category is required." },
+        { status: 400 }
+      );
+    }
+    const catSnap = await db
+      .collection(COLLECTIONS.categories)
+      .doc(categorySlug)
+      .get();
+    if (!catSnap.exists) {
+      return NextResponse.json(
+        { error: "Selected category does not exist." },
+        { status: 400 }
+      );
+    }
+    const authoritativeCategoryName = String(
+      catSnap.data()?.name || p.categoryName || categorySlug
+    );
+
     const rawTiers = Array.isArray(p.bulkTiers) ? p.bulkTiers : [];
     const bulkTiers: Product["bulkTiers"] = [];
+    const seenMinQtys = new Set<number>();
     for (const t of rawTiers) {
       const minQty = Number((t as { minQty?: unknown }).minQty);
       const unitPrice = Number((t as { unitPrice?: unknown }).unitPrice);
       const label = String((t as { label?: unknown }).label || "").trim();
+      const intMinQty = Math.floor(minQty);
       if (
         !Number.isFinite(minQty) ||
-        minQty < 1 ||
+        intMinQty < 1 ||
         !Number.isFinite(unitPrice) ||
-        unitPrice <= 0
+        unitPrice <= 0 ||
+        unitPrice > price ||
+        seenMinQtys.has(intMinQty)
       ) {
         return NextResponse.json(
-          { error: "Bulk tier quantities must be >= 1 and unit prices > 0." },
+          {
+            error:
+              "Bulk tier quantities must be unique (>= 1) and unit prices must be > 0 and <= selling price.",
+          },
           { status: 400 }
         );
       }
+      seenMinQtys.add(intMinQty);
       bulkTiers.push({
-        minQty: Math.floor(minQty),
-        label: label || `${Math.floor(minQty)}+ Boxes`,
+        minQty: intMinQty,
+        label: label || `${intMinQty}+ Boxes`,
         unitPrice,
       });
     }
@@ -137,8 +178,8 @@ export async function POST(request: Request) {
       sku,
       name,
       shortDesc: String(p.shortDesc || p.overviewBody || "").slice(0, 140),
-      categorySlug: String(p.categorySlug) as CategorySlug,
-      categoryName: String(p.categoryName),
+      categorySlug: categorySlug as CategorySlug,
+      categoryName: authoritativeCategoryName,
       manufacturer: String(p.manufacturer || "Sivakasi Fireworks"),
       mrp,
       price,
@@ -169,6 +210,12 @@ export async function POST(request: Request) {
     };
 
     await ref.set(saved);
+
+    const prevCat = existing?.categorySlug;
+    await syncCategoryMetrics(saved.categorySlug);
+    if (prevCat && prevCat !== saved.categorySlug) {
+      await syncCategoryMetrics(prevCat);
+    }
 
     await logAdminActivity({
       title: `${existing ? "Updated" : "Added"} "${saved.name}"`,

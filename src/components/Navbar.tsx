@@ -32,14 +32,15 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState("");
 
-  const searchResults = query.trim()
+  const searchQuery = query.trim().toLowerCase();
+  const searchResults = searchQuery
     ? products
         .filter(
           (p) =>
             p.status === "Published" &&
-            (p.name.toLowerCase().includes(query.toLowerCase()) ||
-              p.sku.toLowerCase().includes(query.toLowerCase()) ||
-              p.categoryName.toLowerCase().includes(query.toLowerCase()))
+            (p.name.toLowerCase().includes(searchQuery) ||
+              p.sku.toLowerCase().includes(searchQuery) ||
+              p.categoryName.toLowerCase().includes(searchQuery))
         )
         .slice(0, 6)
     : products.filter((p) => p.status === "Published" && p.featured).slice(0, 4);
@@ -64,10 +65,10 @@ export function Navbar() {
               <BrandLogo className="h-9 w-9 sm:h-10 sm:w-10 shrink-0 transition-transform group-hover:scale-105" />
               <div className="leading-tight">
                 <span className="block font-extrabold tracking-tight text-xs sm:text-[15px] text-[#1F1D1B]">
-                  SRIVETRIVINAYAKA
+                  {showroom.brandName.split(" ")[0] || showroom.brandName}
                 </span>
                 <span className="block font-bold tracking-wider text-[10px] sm:text-[11px] text-[#C8430A]">
-                  CRACKERS
+                  {showroom.brandName.split(" ").slice(1).join(" ") || "FIREWORKS"}
                 </span>
               </div>
             </Link>
@@ -127,6 +128,7 @@ export function Navbar() {
             <button
               type="button"
               onClick={() => setCartOpen(true)}
+              aria-label={`Open cart (${cartCount} items)`}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8430A] hover:bg-[#A83607] px-3 py-1.5 text-xs font-semibold text-white transition-colors cursor-pointer"
             >
               <ShoppingBag className="w-4 h-4" />
@@ -149,7 +151,7 @@ export function Navbar() {
                 <div className="flex items-center gap-2">
                   <BrandLogo className="h-8 w-8" />
                   <span className="font-extrabold text-xs text-[#1F1D1B]">
-                    SRIVETRIVINAYAKA
+                    {showroom.brandName}
                   </span>
                 </div>
                 <Dialog.Close asChild>

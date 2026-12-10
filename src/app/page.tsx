@@ -120,52 +120,72 @@ export default function HomePage() {
       </section>
 
       {/* SPECIAL OFFER BANNER (Controlled from Admin Panel) */}
-      {showroom.specialOfferEnabled && (
-        <section
-          aria-label="Special Offer"
-          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8"
-        >
-          <div className="rounded-3xl bg-gradient-to-r from-[#C8430A] via-[#B43A08] to-[#9A3412] text-white border border-[#EEDCC9] overflow-hidden shadow-md grid grid-cols-1 lg:grid-cols-12 items-center">
-            <div className="lg:col-span-7 p-6 sm:p-10 space-y-4">
-              {showroom.specialOfferBadge && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF3C7] text-[#92400E] px-3.5 py-1 text-xs font-extrabold uppercase tracking-wide">
-                  <Sparkles className="w-3.5 h-3.5 text-[#C8430A]" />
-                  {showroom.specialOfferBadge}
-                </span>
-              )}
-              <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight">
-                {showroom.specialOfferTitle}
-              </h2>
-              {showroom.specialOfferSubtitle && (
-                <p className="text-sm sm:text-base text-white/90 max-w-xl leading-relaxed">
-                  {showroom.specialOfferSubtitle}
-                </p>
-              )}
-              <div className="pt-1">
-                <Link
-                  href={showroom.specialOfferCtaLink || "/shop"}
-                  className="inline-flex items-center gap-2 rounded-xl bg-white text-[#C8430A] hover:bg-[#FFF7EE] font-extrabold text-sm px-6 py-3 shadow-sm transition-colors"
-                >
-                  {showroom.specialOfferCtaText || "Shop Offer Now"}{" "}
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-              </div>
-            </div>
-
-            {showroom.specialOfferImageUrl && (
-              <div className="lg:col-span-5 p-4 sm:p-6">
-                <div className="aspect-[16/10] rounded-2xl overflow-hidden border-2 border-white/25 bg-white/10 shadow-lg">
-                  <img
-                    src={showroom.specialOfferImageUrl}
-                    alt={showroom.specialOfferTitle}
-                    className="w-full h-full object-cover"
-                  />
+      {showroom.specialOfferEnabled && showroom.specialOfferTitle && (() => {
+        const ctaHref = showroom.specialOfferCtaLink || "/shop";
+        const isExternal = /^https?:\/\//i.test(ctaHref);
+        return (
+          <section
+            aria-label="Special Offer"
+            className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8"
+          >
+            <div className="rounded-3xl bg-gradient-to-r from-[#C8430A] via-[#B43A08] to-[#9A3412] text-white border border-[#EEDCC9] overflow-hidden shadow-md grid grid-cols-1 lg:grid-cols-12 items-center">
+              <div
+                className={`${
+                  showroom.specialOfferImageUrl ? "lg:col-span-7" : "lg:col-span-12"
+                } p-6 sm:p-10 space-y-4`}
+              >
+                {showroom.specialOfferBadge && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF3C7] text-[#92400E] px-3.5 py-1 text-xs font-extrabold uppercase tracking-wide">
+                    <Sparkles className="w-3.5 h-3.5 text-[#C8430A]" />
+                    {showroom.specialOfferBadge}
+                  </span>
+                )}
+                <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight">
+                  {showroom.specialOfferTitle}
+                </h2>
+                {showroom.specialOfferSubtitle && (
+                  <p className="text-sm sm:text-base text-white/90 max-w-xl leading-relaxed">
+                    {showroom.specialOfferSubtitle}
+                  </p>
+                )}
+                <div className="pt-1">
+                  {isExternal ? (
+                    <a
+                      href={ctaHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-xl bg-white text-[#C8430A] hover:bg-[#FFF7EE] font-extrabold text-sm px-6 py-3 shadow-sm transition-colors"
+                    >
+                      {showroom.specialOfferCtaText || "Shop Offer Now"}{" "}
+                      <ArrowRight className="w-4 h-4" />
+                    </a>
+                  ) : (
+                    <Link
+                      href={ctaHref}
+                      className="inline-flex items-center gap-2 rounded-xl bg-white text-[#C8430A] hover:bg-[#FFF7EE] font-extrabold text-sm px-6 py-3 shadow-sm transition-colors"
+                    >
+                      {showroom.specialOfferCtaText || "Shop Offer Now"}{" "}
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                  )}
                 </div>
               </div>
-            )}
-          </div>
-        </section>
-      )}
+
+              {showroom.specialOfferImageUrl && (
+                <div className="lg:col-span-5 p-4 sm:p-6">
+                  <div className="aspect-[16/10] rounded-2xl overflow-hidden border-2 border-white/25 bg-white/10 shadow-lg">
+                    <img
+                      src={showroom.specialOfferImageUrl}
+                      alt={showroom.specialOfferTitle}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* EXPLORE OUR COLLECTION (6 CATEGORIES) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -187,39 +207,46 @@ export default function HomePage() {
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-          {categories.map((cat) => (
-            <Link
-              key={cat.slug}
-              href={`/shop?category=${cat.slug}`}
-              className="group bg-white rounded-2xl border border-[#EEDCC9] hover:border-[#C8430A] p-3 transition-all hover:shadow-md flex flex-col"
-            >
-              <div className="aspect-[4/3] rounded-xl overflow-hidden border border-[#F3E5D5]">
-                <ProductArtwork
-                  categorySlug={cat.slug}
-                  variant={
-                    cat.slug === "flower-pots"
-                      ? "crimson"
-                      : cat.slug === "ground-chakkars"
-                        ? "terracotta"
-                        : cat.slug === "fountains"
-                          ? "emerald"
-                          : cat.slug === "assorted"
-                            ? "indigo"
-                            : "gold"
-                  }
-                  className="group-hover:scale-105 transition-transform duration-300"
-                />
-              </div>
-              <div className="mt-3 flex-1 flex flex-col justify-between">
-                <h3 className="font-bold text-sm text-[#1F1D1B] group-hover:text-[#C8430A]">
-                  {cat.shortName}
-                </h3>
-                <p className="text-[11px] text-[#5C554E] mt-1">
-                  From <span className="font-bold text-[#1F1D1B]">{formatINR(cat.startingPrice)}</span>
-                </p>
-              </div>
-            </Link>
-          ))}
+          {categories.map((cat) => {
+            const catPrices = products
+              .filter((p) => p.status === "Published" && p.categorySlug === cat.slug)
+              .map((p) => p.price);
+            const minPrice =
+              catPrices.length > 0 ? Math.min(...catPrices) : cat.startingPrice;
+            return (
+              <Link
+                key={cat.slug}
+                href={`/shop?category=${cat.slug}`}
+                className="group bg-white rounded-2xl border border-[#EEDCC9] hover:border-[#C8430A] p-3 transition-all hover:shadow-md flex flex-col"
+              >
+                <div className="aspect-[4/3] rounded-xl overflow-hidden border border-[#F3E5D5]">
+                  <ProductArtwork
+                    categorySlug={cat.slug}
+                    variant={
+                      cat.slug === "flower-pots"
+                        ? "crimson"
+                        : cat.slug === "ground-chakkars"
+                          ? "terracotta"
+                          : cat.slug === "fountains"
+                            ? "emerald"
+                            : cat.slug === "assorted"
+                              ? "indigo"
+                              : "gold"
+                    }
+                    className="group-hover:scale-105 transition-transform duration-300"
+                  />
+                </div>
+                <div className="mt-3 flex-1 flex flex-col justify-between">
+                  <h3 className="font-bold text-sm text-[#1F1D1B] group-hover:text-[#C8430A]">
+                    {cat.shortName}
+                  </h3>
+                  <p className="text-[11px] text-[#5C554E] mt-1">
+                    From <span className="font-bold text-[#1F1D1B]">{formatINR(minPrice)}</span>
+                  </p>
+                </div>
+              </Link>
+            );
+          })}
         </div>
       </section>
 

@@ -208,9 +208,10 @@ export default function AdminCouponsPage() {
               </label>
               <Switch.Root
                 id="special-offer-toggle"
+                disabled={savingOffer || uploadingOfferImg}
                 checked={offerEnabled}
                 onCheckedChange={(checked) => void handleToggleOffer(checked)}
-                className="w-12 h-7 rounded-full bg-[#E5D5C5] data-[state=checked]:bg-[#15803D] relative transition-colors cursor-pointer shrink-0"
+                className="w-12 h-7 rounded-full bg-[#E5D5C5] data-[state=checked]:bg-[#15803D] relative transition-colors cursor-pointer shrink-0 disabled:opacity-50"
               >
                 <Switch.Thumb className="block w-5 h-5 bg-white rounded-full shadow-xs transition-transform translate-x-1 data-[state=checked]:translate-x-6" />
               </Switch.Root>
@@ -615,6 +616,7 @@ export default function AdminCouponsPage() {
               {couponScope === "products" && (
                 <div className="space-y-2 pt-1">
                   <input
+                    aria-label="Filter products by name or SKU"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
                     placeholder="Filter products by name or SKU..."

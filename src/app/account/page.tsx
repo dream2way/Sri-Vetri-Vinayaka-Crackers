@@ -242,8 +242,8 @@ export default function CustomerAccountPage() {
           </Link>
           <button
             type="button"
-            onClick={() => {
-              logoutCustomer();
+            onClick={async () => {
+              await logoutCustomer();
               router.push("/login");
             }}
             className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-medium text-[#5C554E] hover:bg-[#FFF7EE] cursor-pointer"

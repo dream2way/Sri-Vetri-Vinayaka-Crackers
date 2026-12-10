@@ -266,6 +266,7 @@ export default function AdminProductsPage() {
     const res = await saveCategory({
       name: trimmedName,
       slug: trimmedSlug,
+      isNew: true,
       shortName: trimmedName,
       ctaLabel: `Explore ${trimmedName}`,
       description: newCatDesc.trim() || `${trimmedName} fireworks collection.`,
@@ -277,11 +278,13 @@ export default function AdminProductsPage() {
       setCatError(res.error || "Could not create category");
       return;
     }
-    setEditing((prev) => ({
-      ...prev,
-      categorySlug: trimmedSlug,
-      categoryName: trimmedName,
-    }));
+    if (editing) {
+      setEditing((prev) => ({
+        ...prev,
+        categorySlug: trimmedSlug,
+        categoryName: trimmedName,
+      }));
+    }
     setNewCatName("");
     setNewCatSlug("");
     setNewCatSlugTouched(false);
@@ -791,7 +794,11 @@ export default function AdminProductsPage() {
                       ...editing,
                       price: nextPrice,
                       bulkTiers: (editing.bulkTiers ?? []).map((tier) =>
-                        tier.minQty === 1 ? { ...tier, unitPrice: nextPrice } : tier
+                        tier.minQty === 1
+                          ? { ...tier, unitPrice: nextPrice }
+                          : tier.unitPrice > nextPrice
+                            ? { ...tier, unitPrice: nextPrice }
+                            : tier
                       ),
                     });
                   }}
@@ -813,7 +820,11 @@ export default function AdminProductsPage() {
                       ...editing,
                       price: nextPrice,
                       bulkTiers: (editing.bulkTiers ?? []).map((tier) =>
-                        tier.minQty === 1 ? { ...tier, unitPrice: nextPrice } : tier
+                        tier.minQty === 1
+                          ? { ...tier, unitPrice: nextPrice }
+                          : nextPrice > 0 && tier.unitPrice > nextPrice
+                            ? { ...tier, unitPrice: nextPrice }
+                            : tier
                       ),
                     });
                   }}

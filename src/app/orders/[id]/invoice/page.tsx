@@ -14,7 +14,7 @@ export default function OrderInvoicePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
-  const { orders, showroom } = useStore();
+  const { orders, showroom, adminLoggedIn, customerLoggedIn } = useStore();
   const cachedOrder = orders.find((o) => o.id === id);
   const [fetchedOrder, setFetchedOrder] = useState<OrderRecord | null>(null);
   const [loading, setLoading] = useState(!cachedOrder);
@@ -66,6 +66,23 @@ export default function OrderInvoicePage({
 
   const isCancelled = order.status === "Cancelled";
   const isPaid = order.paymentStatus === "Paid";
+  const isPending = order.status === "Pending";
+  const isInterState = !/^6(0[0-46-9]|[1-4]\d)/.test(String(order.pincode || "").trim());
+  const backHref = adminLoggedIn
+    ? "/admin/orders"
+    : customerLoggedIn
+      ? "/account"
+      : "/shop";
+  const backLabel = adminLoggedIn
+    ? "Admin Orders"
+    : customerLoggedIn
+      ? "My Orders"
+      : "Back to Shop";
+  const backBorderClass = isCancelled
+    ? "border-[#FECACA]"
+    : isPending
+      ? "border-[#FDE68A]"
+      : "border-[#BBF7D0]";
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -121,10 +138,10 @@ export default function OrderInvoicePage({
         </div>
         <div className="flex items-center gap-2">
           <Link
-            href="/account"
-            className="inline-flex items-center gap-1 rounded-xl bg-white border border-[#BBF7D0] px-3.5 py-2 text-xs font-bold text-[#1F1D1B]"
+            href={backHref}
+            className={`inline-flex items-center gap-1 rounded-xl bg-white border ${backBorderClass} px-3.5 py-2 text-xs font-bold text-[#1F1D1B]`}
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> My Orders
+            <ArrowLeft className="w-3.5 h-3.5" /> {backLabel}
           </Link>
           <button
             type="button"
@@ -149,12 +166,17 @@ export default function OrderInvoicePage({
             </div>
           </div>
           <div className="sm:text-right text-xs">
-            <p className="text-base font-extrabold text-[#C8430A]">TAX INVOICE</p>
+            <p className={`text-base font-extrabold ${isCancelled ? "text-[#991B1B]" : "text-[#C8430A]"}`}>
+              {isCancelled ? "CANCELLED ORDER RECEIPT" : "TAX INVOICE"}
+            </p>
             <p className="font-bold text-[#1F1D1B] mt-1">Invoice No: {order.id}</p>
             <p className="text-[#5C554E]">Date: {order.date}</p>
             <p className="text-[#5C554E]">
               Payment: {order.paymentMethod} ({order.paymentStatus})
             </p>
+            {order.deliverySlot && (
+              <p className="text-[#5C554E]">Slot: {order.deliverySlot}</p>
+            )}
             {order.razorpayPaymentId && (
               <p className="text-[#5C554E]">Txn ID: {order.razorpayPaymentId}</p>
             )}
@@ -179,7 +201,11 @@ export default function OrderInvoicePage({
             </p>
             <p
               className={`font-extrabold text-sm mt-1 ${
-                isCancelled ? "text-[#991B1B]" : "text-[#15803D]"
+                isCancelled
+                  ? "text-[#991B1B]"
+                  : isPending
+                    ? "text-[#92400E]"
+                    : "text-[#15803D]"
               }`}
             >
               {order.status}
@@ -231,7 +257,7 @@ export default function OrderInvoicePage({
               </div>
             )}
             <div className="flex justify-between text-[#5C554E]">
-              <span>CGST (9%) + SGST (9%)</span>
+              <span>{isInterState ? "IGST (18%)" : "CGST (9%) + SGST (9%)"}</span>
               <span className="font-bold text-[#1F1D1B]">{formatINR(order.gst)}</span>
             </div>
             <div className="flex justify-between text-[#5C554E]">
@@ -242,7 +268,11 @@ export default function OrderInvoicePage({
             </div>
             <div className="flex justify-between pt-2.5 border-t border-[#EEDCC9] text-base font-extrabold text-[#1F1D1B]">
               <span>
-                {isPaid ? "Total Paid" : `Total Payable (${order.paymentStatus})`}
+                {isPaid
+                  ? "Total Paid"
+                  : order.total === 0
+                    ? "Total Payable"
+                    : `Total Payable (${order.paymentStatus})`}
               </span>
               <span>{formatINR(order.total)}</span>
             </div>

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
+import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { serializeOrder, type DbOrder } from "@/lib/serializers";
 import {
@@ -10,6 +10,7 @@ import {
 } from "@/lib/razorpay";
 import { confirmOrderAndDeductStock } from "@/lib/order-service";
 import { grantOrderAccessCookie } from "@/lib/auth";
+import { isValidDocId } from "@/lib/utils";
 
 export async function POST(request: Request) {
   try {
@@ -25,9 +26,9 @@ export async function POST(request: Request) {
     let razorpayPaymentId = String(body.razorpay_payment_id || "");
     let razorpaySignature = String(body.razorpay_signature || "");
 
-    if (!orderId || !razorpayOrderId) {
+    if (!orderId || !razorpayOrderId || !isValidDocId(orderId)) {
       return NextResponse.json(
-        { error: "Order ID and Razorpay order ID are required" },
+        { error: "Valid Order ID and Razorpay order ID are required" },
         { status: 400 }
       );
     }
@@ -75,23 +76,47 @@ export async function POST(request: Request) {
       );
     }
 
-    const confirmed = await confirmOrderAndDeductStock({
-      orderId,
-      paymentId: razorpayPaymentId,
-      signature: razorpaySignature,
-      paymentStatus: "Paid",
-      couponCode: existing.couponCode ?? null,
-      activityBy: cfg.configured
-        ? "Razorpay Checkout"
-        : "Demo Gateway Checkout",
-    });
+    try {
+      const confirmed = await confirmOrderAndDeductStock({
+        orderId,
+        paymentId: razorpayPaymentId,
+        signature: razorpaySignature,
+        paymentStatus: "Paid",
+        couponCode: existing.couponCode ?? null,
+        activityBy: cfg.configured
+          ? "Razorpay Checkout"
+          : "Demo Gateway Checkout",
+      });
 
-    await grantOrderAccessCookie(confirmed.id);
+      await grantOrderAccessCookie(confirmed.id);
 
-    return NextResponse.json({
-      verified: true,
-      order: serializeOrder(confirmed),
-    });
+      return NextResponse.json({
+        verified: true,
+        order: serializeOrder(confirmed),
+      });
+    } catch (txErr) {
+      const msg = txErr instanceof Error ? txErr.message : "Stock conflict";
+      if (msg.startsWith("Insufficient stock") || msg.includes("no longer exists")) {
+        await orderRef.update({
+          paymentStatus: "Paid",
+          razorpayPaymentId: razorpayPaymentId || null,
+          razorpaySignature: razorpaySignature || null,
+        });
+        await logAdminActivity({
+          title: `Payment captured for ${orderId} despite stock conflict (${msg})`,
+          by: "Payment Verify",
+          dotColor: "bg-[#991B1B]",
+        });
+        return NextResponse.json(
+          {
+            error:
+              "Payment was captured, but an item went out of stock during checkout. Our Sivakasi desk has flagged your order for immediate restock or refund.",
+          },
+          { status: 409 }
+        );
+      }
+      throw txErr;
+    }
   } catch (err) {
     console.error("Payment verification error:", err);
     return NextResponse.json(

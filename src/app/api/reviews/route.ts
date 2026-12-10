@@ -4,6 +4,7 @@ import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import type { DbProduct } from "@/lib/serializers";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { isValidDocId } from "@/lib/utils";
 
 export async function POST(request: Request) {
   try {
@@ -33,9 +34,9 @@ export async function POST(request: Request) {
     const rating = Math.round(rawRating);
     const comment = String(body.comment || "").trim();
 
-    if (!productId || !comment) {
+    if (!productId || !isValidDocId(productId) || !comment) {
       return NextResponse.json(
-        { error: "Product and comment are required" },
+        { error: "Valid product ID and comment are required" },
         { status: 400 }
       );
     }
@@ -62,6 +63,9 @@ export async function POST(request: Request) {
       if (!snap.exists) return null;
 
       const product = snap.data() as DbProduct;
+      if (product.status === "Draft") {
+        throw new Error("Draft products cannot be reviewed");
+      }
       const prevCount = Number(product.reviewCount || 0);
       const prevRating = Number(product.rating || 4.8);
       const nextCount = prevCount + 1;

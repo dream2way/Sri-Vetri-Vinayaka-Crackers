@@ -19,6 +19,7 @@ export default function ContactPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!phone.trim() || submitting) return;
     setSubmitting(true);
     const id = generateContactEnquiryId();
     const res = await addEnquiry({
@@ -29,7 +30,7 @@ export default function ContactPage() {
         year: "numeric",
       }),
       customerName: name.trim() || "Website Visitor",
-      phone: phone.trim() || showroom.phone,
+      phone: phone.trim(),
       city: "Website Contact",
       channel: "Web Form",
       status: "New",
@@ -39,8 +40,9 @@ export default function ContactPage() {
     });
     setSubmitting(false);
     if (!res.ok) return;
-    setSentId(id);
-    showToast(`Message ${id} sent to showroom desk!`);
+    const savedId = res.enquiry?.id ?? id;
+    setSentId(savedId);
+    showToast(`Message ${savedId} sent to showroom desk!`);
   };
 
   return (

@@ -3,11 +3,13 @@ import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import {
+  DUMMY_PASSWORD_HASH,
   getSessionUser,
   hashPassword,
   verifyPassword,
   setSessionCookie,
   clearSessionCookie,
+  revokeUserSessions,
 } from "@/lib/auth";
 import type { DbUser } from "@/lib/serializers";
 
@@ -20,7 +22,10 @@ export async function POST(request: Request) {
     if (limited) return limited;
 
     await ensureDatabaseSeeded();
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
 
@@ -39,12 +44,12 @@ export async function POST(request: Request) {
       .get();
 
     const admin = snap.empty ? null : (snap.docs[0].data() as DbUser);
+    const passwordOk = verifyPassword(
+      password,
+      admin?.passwordHash || DUMMY_PASSWORD_HASH
+    );
 
-    if (
-      !admin ||
-      admin.role !== "ADMIN" ||
-      !verifyPassword(password, admin.passwordHash)
-    ) {
+    if (!admin || admin.role !== "ADMIN" || !passwordOk) {
       return NextResponse.json(
         { error: "Invalid staff credentials" },
         { status: 401 }
@@ -56,6 +61,7 @@ export async function POST(request: Request) {
       email: admin.email,
       name: admin.name,
       role: "ADMIN",
+      tokenVersion: admin.tokenVersion ?? 0,
     });
 
     return NextResponse.json({
@@ -85,7 +91,10 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
     const currentPassword = String(body.currentPassword || "");
     const newPassword = String(body.newPassword || "");
 
@@ -115,7 +124,18 @@ export async function PATCH(request: Request) {
       );
     }
 
-    await userRef.update({ passwordHash: hashPassword(newPassword) });
+    const nextTokenVersion = (admin.tokenVersion ?? 0) + 1;
+    await userRef.update({
+      passwordHash: hashPassword(newPassword),
+      tokenVersion: nextTokenVersion,
+    });
+    await setSessionCookie({
+      userId: admin.id,
+      email: admin.email,
+      name: admin.name,
+      role: "ADMIN",
+      tokenVersion: nextTokenVersion,
+    });
     await logAdminActivity({
       title: "Updated admin console sign-in password",
       by: admin.name,
@@ -133,6 +153,10 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE() {
+  const session = await getSessionUser();
+  if (session?.userId) {
+    await revokeUserSessions(session.userId);
+  }
   await clearSessionCookie();
   return NextResponse.json({ ok: true });
 }

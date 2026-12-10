@@ -7,27 +7,39 @@ import {
   ALLOWED_ORDER_STATUSES,
   updateOrderStatusWithInventory,
 } from "@/lib/order-service";
+import { isValidDocId } from "@/lib/utils";
 import type { OrderRecord } from "@/data/store";
 
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  await ensureDatabaseSeeded();
-  const { id } = await params;
-  const db = getDb();
-  const snap = await db.collection(COLLECTIONS.orders).doc(id).get();
-  if (!snap.exists) {
-    return NextResponse.json({ error: "Order not found" }, { status: 404 });
-  }
-  const order = { id: snap.id, ...(snap.data() as Partial<DbOrder>) } as DbOrder;
-  if (!(await canAccessOrder({ id: order.id, userId: order.userId ?? null }))) {
+  try {
+    await ensureDatabaseSeeded();
+    const { id } = await params;
+    if (!isValidDocId(id)) {
+      return NextResponse.json({ error: "Invalid order ID" }, { status: 400 });
+    }
+    const db = getDb();
+    const snap = await db.collection(COLLECTIONS.orders).doc(id).get();
+    if (!snap.exists) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+    const order = { id: snap.id, ...(snap.data() as Partial<DbOrder>) } as DbOrder;
+    if (!(await canAccessOrder({ id: order.id, userId: order.userId ?? null }))) {
+      return NextResponse.json(
+        { error: "Authorization required to view this order" },
+        { status: 403 }
+      );
+    }
+    return NextResponse.json({ order: serializeOrder(order) });
+  } catch (err) {
+    console.error("Get order error:", err);
     return NextResponse.json(
-      { error: "Authorization required to view this order" },
-      { status: 403 }
+      { error: "Failed to load order" },
+      { status: 500 }
     );
   }
-  return NextResponse.json({ order: serializeOrder(order) });
 }
 
 export async function PATCH(
@@ -44,7 +56,13 @@ export async function PATCH(
     }
 
     const { id } = await params;
-    const body = await request.json();
+    if (!isValidDocId(id)) {
+      return NextResponse.json({ error: "Invalid order ID" }, { status: 400 });
+    }
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
     const nextStatus = String(body.status || "") as OrderRecord["status"];
     if (!ALLOWED_ORDER_STATUSES.has(nextStatus)) {
       return NextResponse.json(
@@ -58,7 +76,9 @@ export async function PATCH(
       status: nextStatus,
       trackingNumber:
         body.trackingNumber !== undefined
-          ? String(body.trackingNumber)
+          ? body.trackingNumber === null
+            ? ""
+            : String(body.trackingNumber)
           : undefined,
       activityBy: session.name,
     });

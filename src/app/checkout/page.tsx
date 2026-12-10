@@ -97,6 +97,8 @@ export default function CheckoutPage() {
     mode: "DEMO",
   });
   const [submitting, setSubmitting] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
+  const [methodTouched, setMethodTouched] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [demoModal, setDemoModal] = useState<PendingGatewaySession | null>(null);
 
@@ -108,15 +110,17 @@ export default function CheckoutPage() {
           const configured = Boolean(d.configured);
           const demoAllowed = Boolean(d.demoAllowed);
           setGatewayStatus({ configured, demoAllowed, mode: d.mode });
-          if (configured || demoAllowed) {
-            setPaymentMethod("UPI");
-          } else {
-            setPaymentMethod("Cash on Delivery");
+          if (!methodTouched) {
+            if (configured || demoAllowed) {
+              setPaymentMethod("UPI");
+            } else {
+              setPaymentMethod("Cash on Delivery");
+            }
           }
         }
       })
       .catch(() => {});
-  }, []);
+  }, [methodTouched]);
 
   const applySavedAddress = (addrId: string) => {
     const found = addresses.find((a) => a.id === addrId);
@@ -163,6 +167,7 @@ export default function CheckoutPage() {
         setSubmitting(false);
         return;
       }
+      setRedirecting(true);
       addOrder(data.order);
       clearCart();
       setDemoModal(null);
@@ -184,6 +189,7 @@ export default function CheckoutPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           deliveryMode,
+          slot,
           customerName: name,
           customerEmail: email,
           customerPhone: phone,
@@ -207,6 +213,7 @@ export default function CheckoutPage() {
       }
 
       if (data.cod) {
+        setRedirecting(true);
         addOrder(data.order);
         clearCart();
         router.push(`/orders/${data.order.id}/invoice`);
@@ -227,7 +234,12 @@ export default function CheckoutPage() {
           name: showroom.brandName,
           description: `Order ${data.order.id}`,
           order_id: data.razorpayOrderId,
-          prefill: { name, email, contact: phone },
+          prefill: {
+            name,
+            email,
+            contact: phone,
+            ...(upiId.trim() ? { vpa: upiId.trim() } : {}),
+          },
           theme: { color: "#C8430A" },
           handler: (response: {
             razorpay_payment_id: string;
@@ -265,7 +277,7 @@ export default function CheckoutPage() {
     }
   };
 
-  if (cart.length === 0) {
+  if (cart.length === 0 && !redirecting) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
         <h1 className="text-2xl font-extrabold text-[#1F1D1B]">No items in cart for checkout</h1>
@@ -415,7 +427,9 @@ export default function CheckoutPage() {
                       required
                       autoComplete="street-address"
                       value={address}
-                      onChange={(e) => setFormDraft((d) => ({ ...d, address: e.target.value }))}
+                      onChange={(e) =>
+                        setFormDraft((d) => ({ ...d, selectedAddrId: undefined, address: e.target.value }))
+                      }
                       className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                     />
                   </div>
@@ -428,7 +442,9 @@ export default function CheckoutPage() {
                         aria-label="City"
                         autoComplete="address-level2"
                         value={city}
-                        onChange={(e) => setFormDraft((d) => ({ ...d, city: e.target.value }))}
+                        onChange={(e) =>
+                          setFormDraft((d) => ({ ...d, selectedAddrId: undefined, city: e.target.value }))
+                        }
                         className="w-1/2 rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                       />
                       <input
@@ -438,7 +454,9 @@ export default function CheckoutPage() {
                         inputMode="numeric"
                         maxLength={6}
                         value={pincode}
-                        onChange={(e) => setFormDraft((d) => ({ ...d, pincode: e.target.value }))}
+                        onChange={(e) =>
+                          setFormDraft((d) => ({ ...d, selectedAddrId: undefined, pincode: e.target.value }))
+                        }
                         className="w-1/2 rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                       />
                     </div>
@@ -515,7 +533,10 @@ export default function CheckoutPage() {
                     key={m.id}
                     type="button"
                     disabled={onlineDisabled}
-                    onClick={() => setPaymentMethod(m.id as OrderRecord["paymentMethod"])}
+                    onClick={() => {
+                      setMethodTouched(true);
+                      setPaymentMethod(m.id as OrderRecord["paymentMethod"]);
+                    }}
                     className={`rounded-2xl border p-3.5 flex flex-col items-center gap-1.5 text-xs font-bold ${
                       onlineDisabled
                         ? "border-[#F3E5D5] bg-[#FDF4EA]/60 text-[#8C8278] opacity-60 cursor-not-allowed"
@@ -677,9 +698,9 @@ export default function CheckoutPage() {
                     Gateway Order ID:{" "}
                     <strong className="text-[#1F1D1B]">{demoModal.razorpayOrderId}</strong>
                   </p>
-                  {paymentMethod === "UPI" && (
+                  {paymentMethod === "UPI" && upiId.trim() && (
                     <p>
-                      UPI Handle: <strong className="text-[#1F1D1B]">{upiId}</strong>
+                      UPI Handle: <strong className="text-[#1F1D1B]">{upiId.trim()}</strong>
                     </p>
                   )}
                 </div>

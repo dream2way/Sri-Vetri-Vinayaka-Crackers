@@ -106,3 +106,26 @@ export async function logAdminActivity(params: {
     createdAtMs: Date.now(),
   });
 }
+
+export async function syncCategoryMetrics(categorySlug: string) {
+  if (!categorySlug) return;
+  const db = getDb();
+  const catRef = db.collection(COLLECTIONS.categories).doc(categorySlug);
+  const catSnap = await catRef.get();
+  if (!catSnap.exists) return;
+  const prodSnap = await db
+    .collection(COLLECTIONS.products)
+    .where("categorySlug", "==", categorySlug)
+    .get();
+  const published = prodSnap.docs
+    .map((d) => d.data() as { status?: string; price?: number })
+    .filter((p) => p.status !== "Draft");
+  const prices = published
+    .map((p) => Number(p.price || 0))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  const patch: Record<string, unknown> = { productCount: published.length };
+  if (prices.length > 0) {
+    patch.startingPrice = Math.min(...prices);
+  }
+  await catRef.update(patch);
+}

@@ -21,7 +21,7 @@ export function Footer() {
                   {showroom.brandName}
                 </p>
                 <p className="text-[11px] font-semibold text-[#C8430A]">
-                  Sivakasi Factory Direct &amp; Showroom
+                  {showroom.shortName || "Sivakasi Factory Direct & Showroom"}
                 </p>
               </div>
             </div>
@@ -64,7 +64,7 @@ export function Footer() {
 
           <div>
             <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#1F1D1B] mb-3">
-              Sivakasi Showroom
+              {showroom.shortName || "Sivakasi Showroom"}
             </h2>
             <ul className="space-y-2.5 text-xs text-[#5C554E]">
               <li className="flex items-start gap-2">

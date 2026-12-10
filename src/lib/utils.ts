@@ -10,8 +10,22 @@ export function slugify(raw: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+export function isValidDocId(raw: string): boolean {
+  const s = String(raw || "").trim();
+  return (
+    s.length > 0 &&
+    s.length <= 128 &&
+    !s.includes("/") &&
+    !s.includes("..") &&
+    s !== "."
+  );
+}
+
 export function normalizeIndianPhone(raw: string): string {
   const digits = raw.replace(/\D/g, "");
+  if (digits.length === 14 && digits.startsWith("0091")) {
+    return digits.slice(4);
+  }
   if (digits.length === 12 && digits.startsWith("91")) {
     return digits.slice(2);
   }

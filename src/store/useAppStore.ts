@@ -173,7 +173,9 @@ export interface AppStoreState {
 
   saveProduct: (product: Product) => Promise<MutationResult>;
   deleteProduct: (id: string) => Promise<MutationResult>;
-  saveCategory: (category: Partial<Category> & { name: string }) => Promise<MutationResult>;
+  saveCategory: (
+    category: Partial<Category> & { name: string; isNew?: boolean }
+  ) => Promise<MutationResult>;
   deleteCategory: (slug: string) => Promise<MutationResult>;
   addCoupon: (coupon: CouponRecord) => Promise<MutationResult>;
   toggleCouponStatus: (code: string) => Promise<MutationResult>;
@@ -358,7 +360,9 @@ export const useAppStore = create<AppStoreState>()(
       },
 
       addToCart: (productId, qty = 1, openDrawer = true) => {
-        const product = get().products.find((p) => p.id === productId);
+        const product = get().products.find(
+          (p) => p.id === productId && p.status === "Published"
+        );
         if (!product || product.stock <= 0) {
           get().showToast("This item is currently out of stock");
           return;
@@ -383,6 +387,10 @@ export const useAppStore = create<AppStoreState>()(
         }
         const product = get().products.find((p) => p.id === productId);
         const capped = product ? Math.min(product.stock, qty) : qty;
+        if (capped <= 0) {
+          get().removeFromCart(productId);
+          return;
+        }
         set((s) => ({
           cartItems: s.cartItems.map((i) =>
             i.productId === productId ? { ...i, quantity: capped } : i
@@ -554,6 +562,7 @@ export const useAppStore = create<AppStoreState>()(
         set((s) => ({
           orders: s.orders.map((o) => (o.id === id ? res.data!.order : o)),
         }));
+        void get().refreshBootstrap();
         get().showToast(`Order ${id} updated to ${status}`);
         return { ok: true };
       },
@@ -611,6 +620,7 @@ export const useAppStore = create<AppStoreState>()(
         set((s) => ({
           enquiries: s.enquiries.map((e) => (e.id === id ? res.data!.enquiry : e)),
         }));
+        void get().refreshBootstrap();
         get().showToast(`Enquiry ${id} updated to ${status}`);
         return { ok: true };
       },
@@ -644,7 +654,9 @@ export const useAppStore = create<AppStoreState>()(
           products: s.products.filter((p) => p.id !== id),
           cartItems: s.cartItems.filter((c) => c.productId !== id),
           enquiryIds: s.enquiryIds.filter((eid) => eid !== id),
+          wishlistIds: s.wishlistIds.filter((wid) => wid !== id),
         }));
+        void get().refreshBootstrap();
         get().showToast("Product deleted");
         return { ok: true };
       },
@@ -662,8 +674,14 @@ export const useAppStore = create<AppStoreState>()(
             categories: exists
               ? s.categories.map((c) => (c.slug === saved.slug ? saved : c))
               : [...s.categories, saved],
+            products: s.products.map((p) =>
+              p.categorySlug === saved.slug
+                ? { ...p, categoryName: saved.name }
+                : p
+            ),
           };
         });
+        void get().refreshBootstrap();
         get().showToast(`Saved category "${saved.name}"`);
         return { ok: true };
       },
@@ -700,6 +718,10 @@ export const useAppStore = create<AppStoreState>()(
         }
         set((s) => ({
           coupons: s.coupons.map((c) => (c.code === code ? res.data!.coupon : c)),
+          appliedCoupon:
+            res.data!.coupon.status !== "Active" && s.appliedCoupon === code
+              ? null
+              : s.appliedCoupon,
         }));
         get().showToast(`Coupon ${code} is now ${res.data.coupon.status}`);
         return { ok: true };
@@ -711,7 +733,10 @@ export const useAppStore = create<AppStoreState>()(
           get().showToast(res.error || "Failed to delete coupon");
           return { ok: false, error: res.error };
         }
-        set((s) => ({ coupons: s.coupons.filter((c) => c.code !== code) }));
+        set((s) => ({
+          coupons: s.coupons.filter((c) => c.code !== code),
+          appliedCoupon: s.appliedCoupon === code ? null : s.appliedCoupon,
+        }));
         get().showToast(`Deleted coupon ${code}`);
         return { ok: true };
       },
@@ -826,14 +851,15 @@ export const useAppStore = create<AppStoreState>()(
 
       logoutAdmin: async () => {
         await apiJson("/api/auth/admin", "DELETE");
-        set({
+        set((s) => ({
           adminLoggedIn: false,
           adminEmail: "",
+          products: s.products.filter((p) => p.status === "Published"),
           orders: [],
           enquiries: [],
           customers: [],
           adminActivity: [],
-        });
+        }));
       },
     }),
     {

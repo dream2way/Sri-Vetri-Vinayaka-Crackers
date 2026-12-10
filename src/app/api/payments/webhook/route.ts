@@ -1,12 +1,22 @@
 import { NextResponse } from "next/server";
-import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
+import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
-import { verifyRazorpayWebhookSignature } from "@/lib/razorpay";
+import {
+  getRazorpayConfig,
+  verifyRazorpayWebhookSignature,
+} from "@/lib/razorpay";
 import { confirmOrderAndDeductStock } from "@/lib/order-service";
 
 export async function POST(request: Request) {
   try {
     await ensureDatabaseSeeded();
+    const cfg = getRazorpayConfig();
+    if (!cfg.configured && !cfg.demoAllowed) {
+      return NextResponse.json(
+        { error: "Webhook processing disabled until Razorpay is configured" },
+        { status: 503 }
+      );
+    }
     const rawBody = await request.text();
     const signature = request.headers.get("x-razorpay-signature");
 
@@ -57,14 +67,31 @@ export async function POST(request: Request) {
       payload.event === "payment.captured" ||
       payload.event === "order.paid"
     ) {
-      await confirmOrderAndDeductStock({
-        orderId: orderDoc.id,
-        paymentId: rzpPaymentId,
-        signature: signature ?? undefined,
-        paymentStatus: "Paid",
-        couponCode: orderData?.couponCode ?? payment?.notes?.couponCode ?? null,
-        activityBy: "Razorpay Webhook",
-      });
+      try {
+        await confirmOrderAndDeductStock({
+          orderId: orderDoc.id,
+          paymentId: rzpPaymentId,
+          signature: orderData?.razorpaySignature ?? undefined,
+          paymentStatus: "Paid",
+          couponCode: orderData?.couponCode ?? payment?.notes?.couponCode ?? null,
+          activityBy: "Razorpay Webhook",
+        });
+      } catch (txErr) {
+        const msg = txErr instanceof Error ? txErr.message : "Stock conflict";
+        if (msg.startsWith("Insufficient stock") || msg.includes("no longer exists")) {
+          await orderDoc.ref.update({
+            paymentStatus: "Paid",
+            razorpayPaymentId: rzpPaymentId ?? orderData?.razorpayPaymentId ?? null,
+          });
+          await logAdminActivity({
+            title: `Webhook: Payment captured for ${orderDoc.id} with stock conflict (${msg})`,
+            by: "Razorpay Webhook",
+            dotColor: "bg-[#991B1B]",
+          });
+          return NextResponse.json({ received: true, stockConflict: true });
+        }
+        throw txErr;
+      }
     } else if (
       payload.event === "payment.failed" &&
       orderData?.status === "Pending" &&

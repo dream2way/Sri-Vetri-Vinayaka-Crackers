@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/context/StoreContext";
-import { formatINR } from "@/lib/utils";
+import { formatINR, normalizeIndianPhone } from "@/lib/utils";
 
 export default function AdminCustomersPage() {
   const { customers, orders, enquiries } = useStore();
@@ -29,15 +29,35 @@ export default function AdminCustomersPage() {
   const selected =
     customers.find((c) => c.id === selectedCustomerId) ?? filtered[0] ?? null;
 
+  const selectedNormPhone = selected?.phone
+    ? normalizeIndianPhone(selected.phone)
+    : "";
   const customerOrders = selected
-    ? orders.filter(
-        (o) =>
-          o.customerEmail.toLowerCase() === selected.email.toLowerCase() ||
-          o.customerPhone === selected.phone
-      )
+    ? orders.filter((o) => {
+        if (
+          o.status === "Cancelled" ||
+          (o.status === "Pending" &&
+            o.paymentStatus !== "COD Pending" &&
+            o.paymentStatus !== "Paid")
+        ) {
+          return false;
+        }
+        const emailMatch =
+          Boolean(selected.email) &&
+          o.customerEmail.toLowerCase() === selected.email.toLowerCase();
+        const phoneMatch =
+          selectedNormPhone.length >= 10
+            ? normalizeIndianPhone(o.customerPhone) === selectedNormPhone
+            : Boolean(selected.phone) && o.customerPhone === selected.phone;
+        return emailMatch || phoneMatch;
+      })
     : [];
   const customerEnquiries = selected
-    ? enquiries.filter((e) => e.phone === selected.phone)
+    ? enquiries.filter((e) =>
+        selectedNormPhone.length >= 10
+          ? normalizeIndianPhone(e.phone) === selectedNormPhone
+          : Boolean(selected.phone) && e.phone === selected.phone
+      )
     : [];
 
   return (
@@ -92,18 +112,32 @@ export default function AdminCustomersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3E5D5]">
-                {filtered.map((c) => (
-                  <tr
-                    key={c.id}
-                    onClick={() => setSelectedCustomerId(c.id)}
-                    className={`cursor-pointer hover:bg-[#FFF7EE]/70 ${
-                      selected?.id === c.id ? "bg-[#FFF7EE]" : ""
-                    }`}
-                  >
-                    <td className="py-3">
-                      <p className="font-bold text-[#1F1D1B]">{c.name}</p>
-                      <p className="text-[11px] text-[#5C554E]">{c.email}</p>
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-[#5C554E]">
+                      No customers match the current filters.
                     </td>
+                  </tr>
+                ) : (
+                  filtered.map((c) => (
+                    <tr
+                      key={c.id}
+                      onClick={() => setSelectedCustomerId(c.id)}
+                      className={`cursor-pointer hover:bg-[#FFF7EE]/70 ${
+                        selected?.id === c.id ? "bg-[#FFF7EE]" : ""
+                      }`}
+                    >
+                      <td className="py-3">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCustomerId(c.id)}
+                          aria-pressed={selected?.id === c.id}
+                          className="text-left focus:outline-none focus-visible:underline cursor-pointer"
+                        >
+                          <p className="font-bold text-[#1F1D1B]">{c.name}</p>
+                          <p className="text-[11px] text-[#5C554E]">{c.email}</p>
+                        </button>
+                      </td>
                     <td className="py-3 text-[#5C554E]">{c.phone}</td>
                     <td className="py-3 text-[#1F1D1B]">{c.city}</td>
                     <td className="py-3 font-bold">{c.ordersCount}</td>
@@ -122,7 +156,8 @@ export default function AdminCustomersPage() {
                       </span>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>

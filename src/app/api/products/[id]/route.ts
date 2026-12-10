@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
-import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
+import {
+  COLLECTIONS,
+  getDb,
+  logAdminActivity,
+  syncCategoryMetrics,
+} from "@/lib/firebase-admin";
 import { getSessionUser } from "@/lib/auth";
+import { isValidDocId } from "@/lib/utils";
 
 export async function DELETE(
   _request: Request,
@@ -15,8 +21,25 @@ export async function DELETE(
       );
     }
     const { id } = await params;
+    if (!isValidDocId(id)) {
+      return NextResponse.json({ error: "Invalid product ID" }, { status: 400 });
+    }
     const db = getDb();
-    await db.collection(COLLECTIONS.products).doc(id).delete();
+    const ref = db.collection(COLLECTIONS.products).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      return NextResponse.json({ error: "Product not found" }, { status: 404 });
+    }
+    const prev = snap.data() as { name?: string; categorySlug?: string };
+    await ref.delete();
+    if (prev.categorySlug) {
+      await syncCategoryMetrics(prev.categorySlug);
+    }
+    await logAdminActivity({
+      title: `Deleted product "${String(prev.name || id)}"`,
+      by: session.name,
+      dotColor: "bg-[#991B1B]",
+    });
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("Delete product error:", err);

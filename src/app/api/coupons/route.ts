@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { getSessionUser } from "@/lib/auth";
 import { serializeCoupon } from "@/lib/serializers";
+import { isValidDocId } from "@/lib/utils";
 import type { CouponRecord } from "@/data/store";
 
 export async function POST(request: Request) {
@@ -15,13 +16,16 @@ export async function POST(request: Request) {
     }
 
     const db = getDb();
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
     const code = String(body.code || "")
       .trim()
       .toUpperCase();
-    if (!code) {
+    if (!code || !isValidDocId(code)) {
       return NextResponse.json(
-        { error: "Coupon code required" },
+        { error: "Valid coupon code required" },
         { status: 400 }
       );
     }
@@ -108,9 +112,9 @@ export async function PATCH(request: Request) {
     const code = String(body?.code || "")
       .trim()
       .toUpperCase();
-    if (!code) {
+    if (!code || !isValidDocId(code)) {
       return NextResponse.json(
-        { error: "Coupon code is required" },
+        { error: "Valid coupon code is required" },
         { status: 400 }
       );
     }
@@ -147,15 +151,25 @@ export async function DELETE(request: Request) {
     }
     const { searchParams } = new URL(request.url);
     const code = (searchParams.get("code") || "").trim().toUpperCase();
-    if (!code) {
+    if (!code || !isValidDocId(code)) {
       return NextResponse.json(
-        { error: "Coupon code required" },
+        { error: "Valid coupon code required" },
         { status: 400 }
       );
     }
 
     const db = getDb();
-    await db.collection(COLLECTIONS.coupons).doc(code).delete();
+    const ref = db.collection(COLLECTIONS.coupons).doc(code);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      return NextResponse.json({ error: "Coupon not found" }, { status: 404 });
+    }
+    await ref.delete();
+    await logAdminActivity({
+      title: `Deleted coupon ${code}`,
+      by: session.name,
+      dotColor: "bg-[#991B1B]",
+    });
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("Delete coupon error:", err);

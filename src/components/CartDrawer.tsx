@@ -119,9 +119,10 @@ export function CartDrawer() {
                           <span className="px-2.5 text-xs font-bold">{quantity}</span>
                           <button
                             type="button"
+                            disabled={quantity >= product.stock}
                             aria-label={`Increase quantity for ${product.name}`}
                             onClick={() => updateCartQty(product.id, quantity + 1)}
-                            className="h-7 w-7 flex items-center justify-center text-[#1F1D1B] hover:text-[#C8430A]"
+                            className="h-7 w-7 flex items-center justify-center text-[#1F1D1B] hover:text-[#C8430A] disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
@@ -141,7 +142,7 @@ export function CartDrawer() {
             <div className="bg-white border-t border-[#EEDCC9] p-5 space-y-3">
               {!minOrderMet && (
                 <div className="rounded-xl bg-[#FEF3C7] text-[#92400E] px-3 py-2 text-xs font-medium">
-                  Add {formatINR(500 - totals.subtotal)} more to meet the ₹500 minimum order value.
+                  Add {formatINR(500 - totals.subtotal)} more for parcel dispatch (or select Showroom Pickup).
                 </div>
               )}
               {totals.subtotal < 2000 && (
@@ -156,6 +157,12 @@ export function CartDrawer() {
                   <span>Subtotal</span>
                   <span className="font-semibold text-[#1F1D1B]">{formatINR(totals.subtotal)}</span>
                 </div>
+                {totals.tierSavings > 0 && (
+                  <div className="flex justify-between text-[#15803D]">
+                    <span>Bulk Tier Savings</span>
+                    <span className="font-semibold">−{formatINR(totals.tierSavings)}</span>
+                  </div>
+                )}
                 {totals.discount > 0 && (
                   <div className="flex justify-between text-[#15803D]">
                     <span>Coupon ({appliedCoupon})</span>

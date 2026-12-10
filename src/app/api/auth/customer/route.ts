@@ -5,10 +5,13 @@ import { ensureDatabaseSeeded } from "@/lib/seed";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { normalizeIndianPhone } from "@/lib/utils";
 import {
+  DUMMY_PASSWORD_HASH,
+  getSessionUser,
   hashPassword,
   verifyPassword,
   setSessionCookie,
   clearSessionCookie,
+  revokeUserSessions,
 } from "@/lib/auth";
 import type { DbUser } from "@/lib/serializers";
 
@@ -22,7 +25,10 @@ export async function POST(request: Request) {
 
     await ensureDatabaseSeeded();
     const db = getDb();
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
     const mode = body.mode === "register" ? "register" : "signin";
     const identifier = String(body.identifier || body.email || "").trim();
     const password = String(body.password || "");
@@ -47,35 +53,21 @@ export async function POST(request: Request) {
       const isPhone = /^\+?\d[\d\s-]{6,}$/.test(identifier);
       const rawPhone = isPhone ? identifier : String(body.phone || "").trim();
       const phoneNormalized = normalizeIndianPhone(rawPhone);
-      const email = isPhone
-        ? `${phoneNormalized || identifier.replace(/\D/g, "")}@customer.svv.in`
-        : identifier.toLowerCase();
-
-      const existingSnap = await db
-        .collection(COLLECTIONS.users)
-        .where("email", "==", email)
-        .limit(1)
-        .get();
-      if (!existingSnap.empty) {
+      if (isPhone && phoneNormalized.length < 10) {
         return NextResponse.json(
-          { error: "An account with this email or mobile already exists" },
-          { status: 409 }
+          { error: "Please enter a valid 10-digit mobile number" },
+          { status: 400 }
         );
       }
-
-      if (phoneNormalized.length >= 10) {
-        const phoneDup = await db
-          .collection(COLLECTIONS.users)
-          .where("phoneNormalized", "==", phoneNormalized)
-          .limit(1)
-          .get();
-        if (!phoneDup.empty) {
-          return NextResponse.json(
-            { error: "An account with this mobile number already exists" },
-            { status: 409 }
-          );
-        }
+      if (!isPhone && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+        return NextResponse.json(
+          { error: "Please enter a valid email address or mobile number" },
+          { status: 400 }
+        );
       }
+      const email = isPhone
+        ? `${phoneNormalized}@customer.svv.in`
+        : identifier.toLowerCase();
 
       const id = `CUS-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const created: DbUser & { phoneNormalized?: string } = {
@@ -87,6 +79,7 @@ export async function POST(request: Request) {
         city,
         passwordHash: hashPassword(password),
         role: "CUSTOMER",
+        tokenVersion: 0,
         whatsappConsent: true,
         offerAlerts: true,
         joinedDate: new Date().toLocaleDateString("en-GB", {
@@ -99,13 +92,38 @@ export async function POST(request: Request) {
         savedLists: [],
       };
 
-      await db.collection(COLLECTIONS.users).doc(id).set(created);
+      const conflict = await db.runTransaction(async (tx) => {
+        const emailSnap = await tx.get(
+          db.collection(COLLECTIONS.users).where("email", "==", email).limit(1)
+        );
+        if (!emailSnap.empty) {
+          return "An account with this email or mobile already exists";
+        }
+        if (phoneNormalized.length >= 10) {
+          const phoneSnap = await tx.get(
+            db
+              .collection(COLLECTIONS.users)
+              .where("phoneNormalized", "==", phoneNormalized)
+              .limit(1)
+          );
+          if (!phoneSnap.empty) {
+            return "An account with this mobile number already exists";
+          }
+        }
+        tx.create(db.collection(COLLECTIONS.users).doc(id), created);
+        return null;
+      });
+
+      if (conflict) {
+        return NextResponse.json({ error: conflict }, { status: 409 });
+      }
 
       await setSessionCookie({
         userId: created.id,
         email: created.email,
         name: created.name,
         role: "CUSTOMER",
+        tokenVersion: 0,
       });
 
       return NextResponse.json({
@@ -157,11 +175,12 @@ export async function POST(request: Request) {
       }
     }
 
-    if (
-      !user ||
-      user.role !== "CUSTOMER" ||
-      !verifyPassword(password, user.passwordHash)
-    ) {
+    const passwordOk = verifyPassword(
+      password,
+      user?.passwordHash || DUMMY_PASSWORD_HASH
+    );
+
+    if (!user || user.role !== "CUSTOMER" || !passwordOk) {
       return NextResponse.json(
         { error: "Invalid email/mobile or password" },
         { status: 401 }
@@ -173,6 +192,7 @@ export async function POST(request: Request) {
       email: user.email,
       name: user.name,
       role: "CUSTOMER",
+      tokenVersion: user.tokenVersion ?? 0,
     });
 
     return NextResponse.json({
@@ -196,6 +216,10 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE() {
+  const session = await getSessionUser();
+  if (session?.userId) {
+    await revokeUserSessions(session.userId);
+  }
   await clearSessionCookie();
   return NextResponse.json({ ok: true });
 }

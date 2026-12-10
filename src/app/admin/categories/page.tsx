@@ -52,13 +52,16 @@ export default function AdminCategoriesPage() {
     const res = await saveCategory({
       name: name.trim(),
       slug: resolvedSlug,
+      isNew: !editingCat,
       shortName: editingCat?.shortName || name.trim(),
       ctaLabel: editingCat?.ctaLabel || `Explore ${name.trim()}`,
       accentBg: editingCat?.accentBg,
       accentBadge: editingCat?.accentBadge,
       description: description.trim() || `${name.trim()} fireworks collection.`,
       startingPrice,
-      productCount: products.filter((p) => p.categorySlug === resolvedSlug).length,
+      productCount: products.filter(
+        (p) => p.status === "Published" && p.categorySlug === resolvedSlug
+      ).length,
     });
     setSaving(false);
     if (!res.ok) {

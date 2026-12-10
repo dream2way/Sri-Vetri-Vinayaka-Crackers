@@ -86,6 +86,7 @@ export interface OrderRecord {
   paymentStatus: "Paid" | "COD Pending" | "Awaiting Gateway" | "Failed";
   status: "Pending" | "Confirmed" | "Packed" | "Dispatched" | "Delivered" | "Cancelled";
   trackingNumber?: string;
+  deliverySlot?: string;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
   gatewayMode?: string;

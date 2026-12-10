@@ -4,6 +4,7 @@ import {
   getEffectiveUnitPrice,
   checkPincodeServiceability,
   computeCouponDiscount,
+  isValidDocId,
 } from "@/lib/utils";
 import type { CouponRecord, OrderRecord, Product } from "@/data/store";
 import type { DbOrder, DbProduct } from "@/lib/serializers";
@@ -63,6 +64,9 @@ export async function priceOrderItemsFromDb(
 
     let dbProduct: DbProduct | null = null;
     if (rawProductId) {
+      if (!isValidDocId(rawProductId)) {
+        throw new Error("Invalid product ID in cart");
+      }
       const snap = await db.collection(COLLECTIONS.products).doc(rawProductId).get();
       if (snap.exists) {
         dbProduct = snap.data() as DbProduct;
@@ -127,18 +131,25 @@ export async function priceOrderItemsFromDb(
   const normalizedCode =
     typeof couponCode === "string" ? couponCode.trim().toUpperCase() : "";
   if (normalizedCode) {
+    if (!isValidDocId(normalizedCode)) {
+      throw new Error("Invalid coupon code format.");
+    }
     const couponSnap = await db
       .collection(COLLECTIONS.coupons)
       .doc(normalizedCode)
       .get();
-    if (couponSnap.exists) {
-      const coupon = couponSnap.data() as CouponRecord;
-      const computed = computeCouponDiscount(linePricingEntries, coupon);
-      if (computed.discount > 0) {
-        discount = computed.discount;
-        validCouponCode = coupon.code;
-      }
+    if (!couponSnap.exists) {
+      throw new Error(`Coupon "${normalizedCode}" does not exist.`);
     }
+    const coupon = couponSnap.data() as CouponRecord;
+    const computed = computeCouponDiscount(linePricingEntries, coupon);
+    if (computed.discount <= 0) {
+      throw new Error(
+        `Coupon "${normalizedCode}" is inactive or your cart does not meet its eligibility / minimum order requirement.`
+      );
+    }
+    discount = computed.discount;
+    validCouponCode = coupon.code;
   }
 
   const taxable = Math.max(0, subtotal - discount);
@@ -182,7 +193,8 @@ function hasOrderStockDeducted(existing: DbOrder): boolean {
 }
 
 export async function createCodOrderWithStock(
-  order: DbOrder & { items: (DbOrder["items"][number] & { productId?: string })[] }
+  order: DbOrder & { items: (DbOrder["items"][number] & { productId?: string })[] },
+  paymentStatus: "COD Pending" | "Paid" = "COD Pending"
 ): Promise<DbOrder> {
   const db = getDb();
   const orderRef = db.collection(COLLECTIONS.orders).doc(order.id);
@@ -209,10 +221,11 @@ export async function createCodOrderWithStock(
       const snap = productSnaps.get(productId);
       if (!snap?.exists) throw new Error("Ordered product no longer exists");
       const prod = snap.data() as DbProduct;
-      if (prod.stock < totalQty) {
+      const available = Number(prod.stock || 0);
+      if (available < totalQty) {
         throw new Error(`Insufficient stock for ${prod.name}`);
       }
-      tx.update(snap.ref, { stock: prod.stock - totalQty });
+      tx.update(snap.ref, { stock: available - totalQty });
     }
 
     if (couponRef && couponSnap?.exists) {
@@ -222,16 +235,16 @@ export async function createCodOrderWithStock(
     const persisted: DbOrder = {
       ...order,
       status: "Confirmed",
-      paymentStatus: "COD Pending",
+      paymentStatus,
       stockDeducted: true,
     };
-    tx.set(orderRef, persisted);
+    tx.create(orderRef, persisted);
 
     const actRef = db.collection(COLLECTIONS.adminActivity).doc();
     tx.set(actRef, {
       id: actRef.id,
-      title: `New COD Order ${persisted.id} confirmed`,
-      by: "COD Checkout",
+      title: `New Order ${persisted.id} confirmed (${paymentStatus})`,
+      by: paymentStatus === "Paid" ? "Coupon Checkout" : "COD Checkout",
       time: "Just now",
       dotColor: "bg-[#15803D]",
       createdAtMs: Date.now(),
@@ -289,13 +302,15 @@ export async function confirmOrderAndDeductStock(params: {
     if (shouldDeductNow) {
       for (const [productId, totalQty] of qtyByProduct.entries()) {
         const snap = productSnaps.get(productId);
-        if (snap?.exists) {
-          const prod = snap.data() as DbProduct;
-          if (prod.stock < totalQty) {
-            throw new Error(`Insufficient stock for ${prod.name}`);
-          }
-          tx.update(snap.ref, { stock: prod.stock - totalQty });
+        if (!snap?.exists) {
+          throw new Error("Ordered product no longer exists");
         }
+        const prod = snap.data() as DbProduct;
+        const available = Number(prod.stock || 0);
+        if (available < totalQty) {
+          throw new Error(`Insufficient stock for ${prod.name}`);
+        }
+        tx.update(snap.ref, { stock: available - totalQty });
       }
 
       if (couponRef && couponSnap?.exists) {

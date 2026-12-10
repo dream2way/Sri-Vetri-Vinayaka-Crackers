@@ -10,6 +10,7 @@ import {
   createCodOrderWithStock,
 } from "@/lib/order-service";
 import { checkPincodeServiceability } from "@/lib/utils";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import type { OrderRecord } from "@/data/store";
 
 export async function GET() {
@@ -24,6 +25,12 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const limited = await enforceRateLimit(request, "payments:create", {
+      limit: 20,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (limited) return limited;
+
     await ensureDatabaseSeeded();
     const db = getDb();
     const session = await getSessionUser();
@@ -104,24 +111,27 @@ export async function POST(request: Request) {
       );
     }
 
-    const orderId = `SVV-ORD-${new Date().getFullYear()}-${crypto.randomInt(10000, 99999)}`;
+    const orderId = `SVV-ORD-${new Date().getFullYear()}-${crypto.randomInt(100000, 999999)}`;
     const dateStr = new Date().toLocaleDateString("en-GB", {
       day: "2-digit",
       month: "short",
       year: "numeric",
     });
+    const amountPaise = Math.round(pricing.total * 100);
+    const isZeroTotal = amountPaise < 100;
 
-    const gwOrder = isCod
-      ? null
-      : await createRazorpayOrder({
-          amountPaise: Math.round(pricing.total * 100),
-          receipt: orderId,
-          notes: {
-            customerName,
-            customerEmail: String(body.customerEmail || ""),
-            couponCode: pricing.validCouponCode || "",
-          },
-        });
+    const gwOrder =
+      isCod || isZeroTotal
+        ? null
+        : await createRazorpayOrder({
+            amountPaise,
+            receipt: orderId,
+            notes: {
+              customerName,
+              customerEmail: String(body.customerEmail || ""),
+              couponCode: pricing.validCouponCode || "",
+            },
+          });
 
     const created: DbOrder = {
       id: orderId,
@@ -137,12 +147,20 @@ export async function POST(request: Request) {
         ? deliveryAddress || "Sivakasi Showroom Pickup"
         : deliveryAddress,
       pincode: pincodeStr,
+      deliverySlot:
+        typeof body.slot === "string" && body.slot.trim()
+          ? body.slot.trim().slice(0, 120)
+          : undefined,
       paymentMethod,
-      paymentStatus: isCod ? "COD Pending" : "Awaiting Gateway",
+      paymentStatus: isZeroTotal
+        ? "Paid"
+        : isCod
+          ? "COD Pending"
+          : "Awaiting Gateway",
       status: "Pending",
       stockDeducted: false,
       razorpayOrderId: gwOrder?.id ?? undefined,
-      gatewayMode: isCod ? "COD" : gwOrder?.mode ?? cfg.mode,
+      gatewayMode: isCod ? "COD" : isZeroTotal ? "COUPON" : gwOrder?.mode ?? cfg.mode,
       couponCode: pricing.validCouponCode,
       subtotal: pricing.subtotal,
       discount: pricing.discount,
@@ -153,8 +171,11 @@ export async function POST(request: Request) {
       createdAtMs: Date.now(),
     };
 
-    if (isCod) {
-      const confirmed = await createCodOrderWithStock(created);
+    if (isCod || isZeroTotal) {
+      const confirmed = await createCodOrderWithStock(
+        created,
+        isZeroTotal ? "Paid" : "COD Pending"
+      );
       await grantOrderAccessCookie(confirmed.id);
       return NextResponse.json({
         cod: true,
@@ -162,7 +183,7 @@ export async function POST(request: Request) {
       });
     }
 
-    await db.collection(COLLECTIONS.orders).doc(orderId).set(created);
+    await db.collection(COLLECTIONS.orders).doc(orderId).create(created);
     await grantOrderAccessCookie(created.id);
 
     return NextResponse.json({

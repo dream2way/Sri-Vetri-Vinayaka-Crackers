@@ -47,22 +47,28 @@ export default function AdminSettingsPage() {
   const pesoLicense = draft.pesoLicense ?? showroom.pesoLicense;
   const address = draft.address ?? showroom.address;
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaveError(null);
     setSaving(true);
     const res = await updateShowroom({
-      brandName,
-      phone,
-      whatsappNumber,
-      email,
-      hours,
-      gstin,
-      pesoLicense,
-      address,
+      brandName: brandName.trim(),
+      phone: phone.trim(),
+      whatsappNumber: whatsappNumber.trim(),
+      email: email.trim(),
+      hours: hours.trim(),
+      gstin: gstin.trim(),
+      pesoLicense: pesoLicense.trim(),
+      address: address.trim(),
     });
     setSaving(false);
-    if (res.ok) setDraft({});
+    if (res.ok) {
+      setDraft({});
+    } else {
+      setSaveError(res.error || "Failed to save showroom settings.");
+    }
   };
 
   const handlePasswordChange = async (e: React.FormEvent) => {
@@ -117,6 +123,11 @@ export default function AdminSettingsPage() {
           className="bg-white rounded-2xl border border-[#EEDCC9] p-6 space-y-4"
         >
           <h2 className="font-extrabold text-base text-[#1F1D1B]">Showroom &amp; Tax Details</h2>
+          {saveError && (
+            <div className="rounded-xl bg-[#FEE2E2] text-[#991B1B] px-3.5 py-2 text-xs font-bold">
+              {saveError}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="set-brand" className="block text-xs font-bold mb-1">
@@ -124,6 +135,7 @@ export default function AdminSettingsPage() {
               </label>
               <input
                 id="set-brand"
+                required
                 value={brandName}
                 onChange={(e) => setDraft((d) => ({ ...d, brandName: e.target.value }))}
                 className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
@@ -135,6 +147,7 @@ export default function AdminSettingsPage() {
               </label>
               <input
                 id="set-phone"
+                required
                 value={phone}
                 onChange={(e) => setDraft((d) => ({ ...d, phone: e.target.value }))}
                 className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
@@ -146,6 +159,7 @@ export default function AdminSettingsPage() {
               </label>
               <input
                 id="set-wa"
+                required
                 value={whatsappNumber}
                 onChange={(e) => setDraft((d) => ({ ...d, whatsappNumber: e.target.value }))}
                 className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"

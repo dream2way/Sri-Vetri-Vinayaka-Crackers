@@ -44,6 +44,7 @@ export function FloatingActions() {
         <button
           type="button"
           onClick={() => setCartOpen(true)}
+          aria-label={`Open cart (${cartCount} items)`}
           className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] text-[#1F1D1B] text-xs font-bold py-3 px-3"
         >
           <ShoppingBag className="w-4 h-4 text-[#C8430A]" />

@@ -1,5 +1,22 @@
 import crypto from "node:crypto";
+import { FieldValue } from "firebase-admin/firestore";
 import { cookies, headers } from "next/headers";
+import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
+import type { DbUser } from "@/lib/serializers";
+
+export const DUMMY_PASSWORD_HASH =
+  "00000000000000000000000000000000:00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+
+function isHttpsRequest(hdrs: Headers): boolean {
+  const proto = (hdrs.get("x-forwarded-proto") || "")
+    .split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (proto === "https") return true;
+  const host = hdrs.get("host") || "";
+  const isLocal = host.startsWith("localhost") || host.startsWith("127.0.0.1");
+  return process.env.NODE_ENV === "production" && !isLocal;
+}
 
 const COOKIE_NAME = "svv_session";
 const LEGACY_INSECURE_SECRET = "svv-crackers-sivakasi-2026-hmac-secret-key";
@@ -25,6 +42,7 @@ export interface SessionPayload {
   email: string;
   name: string;
   role: "CUSTOMER" | "ADMIN";
+  tokenVersion?: number;
   exp: number;
 }
 
@@ -83,26 +101,51 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
 export async function getSessionUser(): Promise<SessionPayload | null> {
   const cookieStore = await cookies();
   const raw = cookieStore.get(COOKIE_NAME)?.value;
-  return verifySessionToken(raw);
+  const parsed = verifySessionToken(raw);
+  if (!parsed) return null;
+  try {
+    const snap = await getDb()
+      .collection(COLLECTIONS.users)
+      .doc(parsed.userId)
+      .get();
+    if (!snap.exists) return null;
+    const user = snap.data() as DbUser;
+    if (user.role !== parsed.role) return null;
+    if ((user.tokenVersion ?? 0) !== (parsed.tokenVersion ?? 0)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function revokeUserSessions(userId: string) {
+  try {
+    await getDb()
+      .collection(COLLECTIONS.users)
+      .doc(userId)
+      .update({ tokenVersion: FieldValue.increment(1) });
+  } catch {
+    // Ignore if user doc no longer exists
+  }
 }
 
 export async function setSessionCookie(user: Omit<SessionPayload, "exp">) {
   const token = createSessionToken(user);
   const cookieStore = await cookies();
   const hdrs = await headers();
-  const isHttps = hdrs.get("x-forwarded-proto") === "https";
   cookieStore.set(COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
     maxAge: 60 * 60 * 24 * 7,
-    secure: isHttps,
+    secure: isHttpsRequest(hdrs),
   });
 }
 
 export async function clearSessionCookie() {
   const cookieStore = await cookies();
   cookieStore.delete(COOKIE_NAME);
+  cookieStore.delete(ORDER_ACCESS_COOKIE);
 }
 
 const ORDER_ACCESS_COOKIE = "svv_order_access";
@@ -110,7 +153,7 @@ const ORDER_ACCESS_COOKIE = "svv_order_access";
 export async function grantOrderAccessCookie(orderId: string) {
   const cookieStore = await cookies();
   const hdrs = await headers();
-  const isHttps = hdrs.get("x-forwarded-proto") === "https";
+  const isHttps = isHttpsRequest(hdrs);
   let existingIds: string[] = [];
   const raw = cookieStore.get(ORDER_ACCESS_COOKIE)?.value;
   if (raw) {
