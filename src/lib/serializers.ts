@@ -154,5 +154,11 @@ export function serializeCoupon(c: Partial<CouponRecord> & { code: string }): Co
     minOrder: Number(c.minOrder || 0),
     status: (c.status || "Active") as CouponRecord["status"],
     uses: Number(c.uses || 0),
+    applicableProductIds: Array.isArray(c.applicableProductIds)
+      ? c.applicableProductIds.map(String)
+      : [],
+    applicableCategorySlugs: Array.isArray(c.applicableCategorySlugs)
+      ? c.applicableCategorySlugs.map(String)
+      : [],
   };
 }

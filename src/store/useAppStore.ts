@@ -144,7 +144,11 @@ export interface AppStoreState {
   saveCurrentEnquiryAsList: (name: string) => void;
   loadSavedListToEnquiry: (listId: string) => void;
   toggleWishlist: (productId: string) => void;
-  applyCoupon: (code: string, subtotal: number) => { ok: boolean; message: string };
+  applyCoupon: (
+    code: string,
+    subtotal: number,
+    cartEntries?: { product: { id: string; categorySlug: string }; lineSubtotal: number }[]
+  ) => { ok: boolean; message: string };
   removeCoupon: () => void;
   convertCartToEnquiry: () => void;
 
@@ -429,7 +433,7 @@ export const useAppStore = create<AppStoreState>()(
         get().showToast(exists ? "Removed from Saved Wishlist" : "Saved to Wishlist");
       },
 
-      applyCoupon: (code, subtotal) => {
+      applyCoupon: (code, subtotal, cartEntries) => {
         const normalized = code.trim().toUpperCase();
         const found = get().coupons.find((c) => c.code === normalized && c.status === "Active");
         if (!found) {
@@ -438,10 +442,29 @@ export const useAppStore = create<AppStoreState>()(
             message: "Invalid or inactive coupon code. Try DIWALI10 or FESTIVE500.",
           };
         }
-        if (subtotal < found.minOrder) {
+        const scopedProducts = found.applicableProductIds ?? [];
+        const scopedCats = found.applicableCategorySlugs ?? [];
+        const hasScope = scopedProducts.length > 0 || scopedCats.length > 0;
+        const eligibleSubtotal =
+          hasScope && cartEntries
+            ? cartEntries.reduce((sum, e) => {
+                const match =
+                  scopedProducts.includes(e.product.id) ||
+                  scopedCats.includes(e.product.categorySlug);
+                return match ? sum + e.lineSubtotal : sum;
+              }, 0)
+            : subtotal;
+
+        if (hasScope && eligibleSubtotal <= 0) {
           return {
             ok: false,
-            message: `Minimum order ₹${found.minOrder} required for ${found.code}.`,
+            message: `Coupon ${found.code} only applies to specific products or categories not currently in your cart.`,
+          };
+        }
+        if (eligibleSubtotal < found.minOrder) {
+          return {
+            ok: false,
+            message: `Minimum eligible order ₹${found.minOrder} required for ${found.code}.`,
           };
         }
         set({ appliedCoupon: found.code });

@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import * as Switch from "@radix-ui/react-switch";
-import { Plus, Trash2, Upload, X, Sparkles } from "lucide-react";
+import { Plus, Trash2, Upload, X, Sparkles, ExternalLink } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/context/StoreContext";
 import type { ShowroomConfig } from "@/store/useAppStore";
@@ -11,6 +12,8 @@ import { formatINR } from "@/lib/utils";
 export default function AdminCouponsPage() {
   const {
     coupons,
+    products,
+    categories,
     addCoupon,
     toggleCouponStatus,
     deleteCoupon,
@@ -38,9 +41,17 @@ export default function AdminCouponsPage() {
   const [title, setTitle] = useState("");
   const [discountType, setDiscountType] = useState<"percent" | "flat">("percent");
   const [value, setValue] = useState(15);
-  const [minOrder, setMinOrder] = useState(2000);
+  const [minOrder, setMinOrder] = useState(1000);
+  const [couponScope, setCouponScope] = useState<"all" | "category" | "products">("all");
+  const [selectedCats, setSelectedCats] = useState<string[]>([]);
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [productSearch, setProductSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const uploadedProductImages = products
+    .filter((p) => Boolean(p.imageUrl))
+    .map((p) => ({ id: p.id, name: p.name, imageUrl: p.imageUrl as string }));
 
   const handleOfferImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -104,6 +115,14 @@ export default function AdminCouponsPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!code.trim() || !title.trim()) return;
+    if (couponScope === "category" && selectedCats.length === 0) {
+      setErrorMsg("Select at least one category for this coupon.");
+      return;
+    }
+    if (couponScope === "products" && selectedProductIds.length === 0) {
+      setErrorMsg("Select at least one product for this coupon.");
+      return;
+    }
     setErrorMsg(null);
     setSaving(true);
     const res = await addCoupon({
@@ -114,6 +133,8 @@ export default function AdminCouponsPage() {
       minOrder,
       status: "Active",
       uses: 0,
+      applicableCategorySlugs: couponScope === "category" ? selectedCats : [],
+      applicableProductIds: couponScope === "products" ? selectedProductIds : [],
     });
     setSaving(false);
     if (!res.ok) {
@@ -122,6 +143,10 @@ export default function AdminCouponsPage() {
     }
     setCode("");
     setTitle("");
+    setCouponScope("all");
+    setSelectedCats([]);
+    setSelectedProductIds([]);
+    setProductSearch("");
   };
 
   return (
@@ -139,6 +164,7 @@ export default function AdminCouponsPage() {
 
         {/* Homepage Special Offer Banner Card */}
         <form
+          id="special-offer"
           onSubmit={handleSaveOffer}
           className="bg-white rounded-3xl border border-[#EEDCC9] p-6 sm:p-8 space-y-5"
         >
@@ -246,6 +272,37 @@ export default function AdminCouponsPage() {
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
                 />
               </div>
+
+              {uploadedProductImages.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-[#5C554E]">
+                    Or select from uploaded product images:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {uploadedProductImages.slice(0, 6).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() =>
+                          setOfferDraft((d) => ({ ...d, specialOfferImageUrl: item.imageUrl }))
+                        }
+                        title={item.name}
+                        className={`h-11 w-11 rounded-lg overflow-hidden border-2 cursor-pointer ${
+                          offerImageUrl === item.imageUrl
+                            ? "border-[#C8430A]"
+                            : "border-[#EEDCC9] hover:border-[#C8430A]"
+                        }`}
+                      >
+                        <img
+                          src={item.imageUrl}
+                          alt={item.name}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Offer Copy & CTA */}
@@ -318,66 +375,92 @@ export default function AdminCouponsPage() {
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={savingOffer}
-                className="rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold text-xs px-5 py-2.5 cursor-pointer"
-              >
-                {savingOffer ? "Saving Special Offer..." : "Save Special Offer"}
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={savingOffer}
+                  className="rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold text-xs px-5 py-2.5 cursor-pointer"
+                >
+                  {savingOffer ? "Saving Special Offer..." : "Save Special Offer"}
+                </button>
+                <Link
+                  href="/"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#EEDCC9] bg-white hover:border-[#C8430A] px-4 py-2.5 text-xs font-bold text-[#1F1D1B]"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-[#C8430A]" /> Preview on Homepage
+                </Link>
+              </div>
             </div>
           </div>
         </form>
 
         {/* Promotional Coupons Section */}
-        <div className="space-y-4">
+        <div id="coupons-section" className="space-y-4">
           <h2 className="text-xl font-extrabold text-[#1F1D1B]">
-            Promotional Coupon Codes ({coupons.length})
+            Promotional &amp; Product Coupon Codes ({coupons.length})
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {coupons.map((c) => (
-              <div
-                key={c.code}
-                className="bg-white rounded-2xl border border-[#EEDCC9] p-5 space-y-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="rounded-lg bg-[#FEECE2] text-[#C8430A] px-3 py-1 text-xs font-extrabold tracking-wider">
-                    {c.code}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void toggleCouponStatus(c.code)}
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold cursor-pointer ${
-                        c.status === "Active"
-                          ? "bg-[#DCFCE7] text-[#15803D]"
-                          : "bg-[#FEE2E2] text-[#991B1B]"
-                      }`}
-                    >
-                      {c.status}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete coupon ${c.code}`}
-                      onClick={() => void deleteCoupon(c.code)}
-                      className="text-[#8C8278] hover:text-[#991B1B] cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+            {coupons.map((c) => {
+              const prodCount = c.applicableProductIds?.length ?? 0;
+              const catCount = c.applicableCategorySlugs?.length ?? 0;
+              const scopeLabel =
+                prodCount > 0
+                  ? `${prodCount} Selected Product(s)`
+                  : catCount > 0
+                    ? `Categories: ${c.applicableCategorySlugs?.join(", ")}`
+                    : "All Products";
+              return (
+                <div
+                  key={c.code}
+                  className="bg-white rounded-2xl border border-[#EEDCC9] p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded-lg bg-[#FEECE2] text-[#C8430A] px-3 py-1 text-xs font-extrabold tracking-wider">
+                        {c.code}
+                      </span>
+                      <span className="rounded-md bg-[#DCFCE7] text-[#15803D] px-2 py-0.5 text-[11px] font-bold">
+                        {c.discountType === "percent" ? `${c.value}% OFF` : `${formatINR(c.value)} OFF`}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void toggleCouponStatus(c.code)}
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold cursor-pointer ${
+                          c.status === "Active"
+                            ? "bg-[#DCFCE7] text-[#15803D]"
+                            : "bg-[#FEE2E2] text-[#991B1B]"
+                        }`}
+                      >
+                        {c.status}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete coupon ${c.code}`}
+                        onClick={() => void deleteCoupon(c.code)}
+                        className="text-[#8C8278] hover:text-[#991B1B] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
+                  <h3 className="font-bold text-sm text-[#1F1D1B]">{c.title}</h3>
+                  <p className="text-[11px] font-semibold text-[#C8430A]">
+                    Applies to: {scopeLabel}
+                  </p>
+                  <p className="text-xs text-[#5C554E]">
+                    Min Order: <strong>{formatINR(c.minOrder)}</strong> • {c.uses} redemptions
+                  </p>
                 </div>
-                <h3 className="font-bold text-sm text-[#1F1D1B]">{c.title}</h3>
-                <p className="text-xs text-[#5C554E]">
-                  Min Order: <strong>{formatINR(c.minOrder)}</strong> • {c.uses} redemptions
-                </p>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <form
             onSubmit={handleCreate}
-            className="bg-white rounded-2xl border border-[#EEDCC9] p-6 max-w-2xl space-y-4"
+            className="bg-white rounded-2xl border border-[#EEDCC9] p-6 max-w-3xl space-y-4"
           >
             <h3 className="font-extrabold text-base text-[#1F1D1B]">Create New Coupon Code</h3>
             {errorMsg && (
@@ -455,6 +538,120 @@ export default function AdminCouponsPage() {
                 </div>
               </div>
             </div>
+
+            {/* Coupon Scope (Storewide vs Category vs Specific Products) */}
+            <div className="rounded-2xl bg-[#FFF7EE] border border-[#EEDCC9] p-4 space-y-3">
+              <div>
+                <p className="text-xs font-extrabold text-[#1F1D1B]">Coupon Discount Target</p>
+                <p className="text-[11px] text-[#5C554E]">
+                  Apply this coupon to the entire cart, specific categories, or specific products.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { id: "all", label: "All Products (Storewide)" },
+                  { id: "category", label: "Specific Category" },
+                  { id: "products", label: "Specific Products" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setCouponScope(opt.id as "all" | "category" | "products")}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold border cursor-pointer ${
+                      couponScope === opt.id
+                        ? "border-[#C8430A] bg-[#FEECE2] text-[#C8430A]"
+                        : "border-[#EEDCC9] bg-white text-[#5C554E]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {couponScope === "category" && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {categories.map((cat) => {
+                    const checked = selectedCats.includes(cat.slug);
+                    return (
+                      <label
+                        key={cat.slug}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                          checked
+                            ? "border-[#C8430A] bg-white text-[#C8430A]"
+                            : "border-[#EEDCC9] bg-white text-[#5C554E]"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setSelectedCats((prev) =>
+                              e.target.checked
+                                ? [...prev, cat.slug]
+                                : prev.filter((s) => s !== cat.slug)
+                            )
+                          }
+                          className="accent-[#C8430A]"
+                        />
+                        <span>{cat.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+
+              {couponScope === "products" && (
+                <div className="space-y-2 pt-1">
+                  <input
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    placeholder="Filter products by name or SKU..."
+                    className="w-full rounded-xl border border-[#EEDCC9] bg-white px-3 py-1.5 text-xs"
+                  />
+                  <div className="max-h-44 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
+                    {products
+                      .filter((p) => {
+                        const q = productSearch.trim().toLowerCase();
+                        return (
+                          !q ||
+                          p.name.toLowerCase().includes(q) ||
+                          p.sku.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((prod) => {
+                        const checked = selectedProductIds.includes(prod.id);
+                        return (
+                          <label
+                            key={prod.id}
+                            className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
+                              checked
+                                ? "border-[#C8430A] bg-white font-semibold text-[#1F1D1B]"
+                                : "border-[#EEDCC9] bg-white text-[#5C554E]"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setSelectedProductIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, prod.id]
+                                    : prev.filter((id) => id !== prod.id)
+                                )
+                              }
+                              className="accent-[#C8430A]"
+                            />
+                            <span className="truncate">
+                              {prod.name} ({formatINR(prod.price)})
+                            </span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               type="submit"
               disabled={saving}

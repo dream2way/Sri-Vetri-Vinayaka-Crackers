@@ -1,6 +1,10 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
-import { getEffectiveUnitPrice, checkPincodeServiceability } from "@/lib/utils";
+import {
+  getEffectiveUnitPrice,
+  checkPincodeServiceability,
+  computeCouponDiscount,
+} from "@/lib/utils";
 import type { CouponRecord, Product } from "@/data/store";
 import type { DbOrder, DbProduct } from "@/lib/serializers";
 
@@ -24,6 +28,11 @@ export async function priceOrderItemsFromDb(
     category: string;
     qty: number;
     unitPrice: number;
+  }[] = [];
+
+  const linePricingEntries: {
+    product: { id: string; categorySlug: string };
+    lineSubtotal: number;
   }[] = [];
 
   for (const reqItem of lineRequests) {
@@ -58,7 +67,13 @@ export async function priceOrderItemsFromDb(
     }
 
     const unitPrice = getEffectiveUnitPrice(dbProduct as Product, qty);
-    subtotal += unitPrice * qty;
+    const lineSubtotal = unitPrice * qty;
+    subtotal += lineSubtotal;
+
+    linePricingEntries.push({
+      product: { id: dbProduct.id, categorySlug: dbProduct.categorySlug },
+      lineSubtotal,
+    });
 
     orderItemsData.push({
       productId: dbProduct.id,
@@ -80,11 +95,9 @@ export async function priceOrderItemsFromDb(
       .get();
     if (couponSnap.exists) {
       const coupon = couponSnap.data() as CouponRecord;
-      if (coupon.status === "Active" && subtotal >= coupon.minOrder) {
-        discount =
-          coupon.discountType === "percent"
-            ? Math.round((subtotal * coupon.value) / 100)
-            : coupon.value;
+      const computed = computeCouponDiscount(linePricingEntries, coupon);
+      if (computed.discount > 0) {
+        discount = computed.discount;
         validCouponCode = coupon.code;
       }
     }

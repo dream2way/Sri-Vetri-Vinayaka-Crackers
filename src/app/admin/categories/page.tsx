@@ -14,6 +14,7 @@ export default function AdminCategoriesPage() {
 
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
+  const [slugTouched, setSlugTouched] = useState(false);
   const [description, setDescription] = useState("");
   const [startingPrice, setStartingPrice] = useState(199);
   const [saving, setSaving] = useState(false);
@@ -23,6 +24,7 @@ export default function AdminCategoriesPage() {
     setErrorMsg(null);
     setName(cat.name);
     setSlug(cat.slug);
+    setSlugTouched(true);
     setDescription(cat.description);
     setStartingPrice(cat.startingPrice);
   };
@@ -47,6 +49,7 @@ export default function AdminCategoriesPage() {
     }
     setName("");
     setSlug("");
+    setSlugTouched(false);
     setDescription("");
     setStartingPrice(199);
   };
@@ -141,8 +144,13 @@ export default function AdminCategoriesPage() {
                 onChange={(e) => {
                   const val = e.target.value;
                   setName(val);
-                  if (!slug) {
-                    setSlug(val.toLowerCase().replace(/[^a-z0-9]+/g, "-"));
+                  if (!slugTouched) {
+                    setSlug(
+                      val
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, "-")
+                        .replace(/^-|-$/g, "")
+                    );
                   }
                 }}
                 placeholder="e.g., Sky Shots"
@@ -157,7 +165,10 @@ export default function AdminCategoriesPage() {
                 id="cat-slug"
                 required
                 value={slug}
-                onChange={(e) => setSlug(e.target.value)}
+                onChange={(e) => {
+                  setSlugTouched(true);
+                  setSlug(e.target.value);
+                }}
                 placeholder="sky-shots"
                 className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
               />

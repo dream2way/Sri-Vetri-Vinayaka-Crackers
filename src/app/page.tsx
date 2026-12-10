@@ -182,7 +182,7 @@ export default function HomePage() {
             href="/categories"
             className="text-sm font-bold text-[#C8430A] hover:underline inline-flex items-center gap-1 min-h-6"
           >
-            View All 6 Categories <ArrowRight className="w-4 h-4" />
+            View All {categories.length} Categories <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
 

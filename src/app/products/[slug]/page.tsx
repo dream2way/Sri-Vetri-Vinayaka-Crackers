@@ -42,7 +42,9 @@ export default function ProductDetailsPage({
     customerProfile,
   } = useStore();
 
-  const product = products.find((p) => p.slug === slug);
+  const product = products.find(
+    (p) => p.slug === slug && p.status === "Published"
+  );
 
   const [activeThumb, setActiveThumb] = useState(0);
   const [qty, setQty] = useState(1);

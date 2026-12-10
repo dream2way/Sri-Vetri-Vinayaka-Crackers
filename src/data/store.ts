@@ -138,6 +138,8 @@ export interface CouponRecord {
   minOrder: number;
   status: "Active" | "Scheduled" | "Expired";
   uses: number;
+  applicableProductIds?: string[];
+  applicableCategorySlugs?: string[];
 }
 
 export const SHOWROOM = {

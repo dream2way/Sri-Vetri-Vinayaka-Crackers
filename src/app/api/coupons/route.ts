@@ -35,6 +35,13 @@ export async function POST(request: Request) {
       );
     }
 
+    const applicableProductIds = Array.isArray(body.applicableProductIds)
+      ? body.applicableProductIds.map(String).filter(Boolean)
+      : [];
+    const applicableCategorySlugs = Array.isArray(body.applicableCategorySlugs)
+      ? body.applicableCategorySlugs.map(String).filter(Boolean)
+      : [];
+
     const created: CouponRecord = {
       code,
       title: String(body.title || `${code} Festive Offer`),
@@ -43,6 +50,8 @@ export async function POST(request: Request) {
       minOrder: Number(body.minOrder || 1000),
       status: "Active",
       uses: 0,
+      applicableProductIds,
+      applicableCategorySlugs,
     };
 
     await ref.set(created);

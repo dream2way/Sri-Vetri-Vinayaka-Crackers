@@ -46,6 +46,14 @@ export function useStore() {
     cart,
     cartCount,
     cartSubtotal,
-    applyCoupon: (code: string) => store.applyCoupon(code, cartSubtotal),
+    applyCoupon: (code: string) =>
+      store.applyCoupon(
+        code,
+        cartSubtotal,
+        cart.map((c) => ({
+          product: { id: c.product.id, categorySlug: c.product.categorySlug },
+          lineSubtotal: c.effectiveUnitPrice * c.quantity,
+        }))
+      ),
   };
 }

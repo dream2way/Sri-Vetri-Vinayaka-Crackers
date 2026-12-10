@@ -1,23 +1,49 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { Plus, Search, Trash2, Upload, X, ImagePlus } from "lucide-react";
+import Link from "next/link";
+import * as Dialog from "@radix-ui/react-dialog";
+import {
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  X,
+  ImagePlus,
+  Eye,
+  EyeOff,
+  Sparkles,
+  Tag,
+  FolderPlus,
+} from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/context/StoreContext";
 import type { Product, CategorySlug } from "@/data/store";
 import { ProductMedia } from "@/components/FestiveArtwork";
-import { formatINR } from "@/lib/utils";
+import { discountPercent, formatINR } from "@/lib/utils";
 
 export default function AdminProductsPage() {
-  const { products, categories, saveProduct, deleteProduct, showToast } = useStore();
+  const { products, categories, saveProduct, deleteProduct, saveCategory, showToast } =
+    useStore();
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [isNewMode, setIsNewMode] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+
+  // Quick Add Category modal state
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState("");
+  const [newCatSlug, setNewCatSlug] = useState("");
+  const [newCatSlugTouched, setNewCatSlugTouched] = useState(false);
+  const [newCatDesc, setNewCatDesc] = useState("");
+  const [newCatPrice, setNewCatPrice] = useState(199);
+  const [savingCat, setSavingCat] = useState(false);
+  const [catError, setCatError] = useState<string | null>(null);
 
   const [selectedId, setSelectedId] = useState<string>(products[0]?.id ?? "");
   const [draftProduct, setDraftProduct] = useState<Product | null>(null);
@@ -174,6 +200,75 @@ export default function AdminProductsPage() {
     }
   };
 
+  const handleToggleVisibility = async (p: Product) => {
+    setTogglingId(p.id);
+    const nextStatus: Product["status"] = p.status === "Published" ? "Draft" : "Published";
+    const res = await saveProduct({ ...p, status: nextStatus });
+    setTogglingId(null);
+    if (res.ok && editing.id === p.id && !isNewMode) {
+      setDraftProduct((prev) => (prev ? { ...prev, status: nextStatus } : null));
+    }
+  };
+
+  const handleQuickCategoryChange = async (p: Product, nextSlug: string) => {
+    const cat = categories.find((c) => c.slug === nextSlug);
+    if (!cat || cat.slug === p.categorySlug) return;
+    setTogglingId(p.id);
+    const res = await saveProduct({
+      ...p,
+      categorySlug: cat.slug,
+      categoryName: cat.name,
+    });
+    setTogglingId(null);
+    if (res.ok && editing.id === p.id && !isNewMode) {
+      setDraftProduct((prev) =>
+        prev ? { ...prev, categorySlug: cat.slug, categoryName: cat.name } : null
+      );
+    }
+  };
+
+  const handleQuickAddCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = newCatName.trim();
+    const trimmedSlug = (
+      newCatSlug.trim() ||
+      trimmedName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+    ) as CategorySlug;
+    if (!trimmedName || !trimmedSlug) return;
+    setCatError(null);
+    setSavingCat(true);
+    const res = await saveCategory({
+      name: trimmedName,
+      slug: trimmedSlug,
+      shortName: trimmedName,
+      ctaLabel: `Explore ${trimmedName}`,
+      description: newCatDesc.trim() || `${trimmedName} fireworks collection.`,
+      startingPrice: newCatPrice,
+      productCount: 0,
+    });
+    setSavingCat(false);
+    if (!res.ok) {
+      setCatError(res.error || "Could not create category");
+      return;
+    }
+    setEditing((prev) => ({
+      ...prev,
+      categorySlug: trimmedSlug,
+      categoryName: trimmedName,
+    }));
+    setNewCatName("");
+    setNewCatSlug("");
+    setNewCatSlugTouched(false);
+    setNewCatDesc("");
+    setNewCatPrice(199);
+    setCatModalOpen(false);
+  };
+
+  const currentDiscountPct = discountPercent(editing.mrp, editing.price);
+
   return (
     <AdminShell>
       <div className="space-y-6">
@@ -183,16 +278,37 @@ export default function AdminProductsPage() {
               Store &amp; Catalogue Product Management ({products.length})
             </h1>
             <p className="text-xs sm:text-sm text-[#5C554E] mt-1">
-              Manage pricing, inventory stock, specifications, and PESO compliance details.
+              Hide/unhide products, change or add categories, set product discounts, and manage PESO inventory.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={startNewProduct}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8430A] hover:bg-[#A83607] text-white px-4 py-2.5 text-xs font-bold cursor-pointer"
-          >
-            <Plus className="w-4 h-4" /> Add New Product
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/admin/coupons#special-offer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#EEDCC9] bg-white hover:border-[#C8430A] text-[#1F1D1B] px-3.5 py-2.5 text-xs font-bold"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#C8430A]" /> Homepage Diwali Offer
+            </Link>
+            <Link
+              href="/admin/coupons#coupons-section"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#EEDCC9] bg-white hover:border-[#C8430A] text-[#1F1D1B] px-3.5 py-2.5 text-xs font-bold"
+            >
+              <Tag className="w-3.5 h-3.5 text-[#C8430A]" /> Product Coupons
+            </Link>
+            <button
+              type="button"
+              onClick={() => setCatModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8430A] bg-white hover:bg-[#FEECE2] text-[#C8430A] px-3.5 py-2.5 text-xs font-bold cursor-pointer"
+            >
+              <FolderPlus className="w-3.5 h-3.5" /> Add Category
+            </button>
+            <button
+              type="button"
+              onClick={startNewProduct}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8430A] hover:bg-[#A83607] text-white px-4 py-2.5 text-xs font-bold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Add New Product
+            </button>
+          </div>
         </div>
 
         {/* Products Table Card */}
@@ -231,8 +347,8 @@ export default function AdminProductsPage() {
                 className="rounded-xl border border-[#EEDCC9] bg-white px-3 py-2 text-xs font-semibold"
               >
                 <option value="all">All Statuses</option>
-                <option value="Published">Published</option>
-                <option value="Draft">Draft</option>
+                <option value="Published">Visible (Published)</option>
+                <option value="Draft">Hidden (Draft)</option>
               </select>
             </div>
           </div>
@@ -242,76 +358,117 @@ export default function AdminProductsPage() {
               <thead>
                 <tr className="border-b border-[#F3E5D5] text-[#5C554E]">
                   <th className="py-2.5 font-semibold">Product</th>
-                  <th className="py-2.5 font-semibold">SKU</th>
-                  <th className="py-2.5 font-semibold">Price / MRP</th>
+                  <th className="py-2.5 font-semibold">Category</th>
+                  <th className="py-2.5 font-semibold">Price / Discount</th>
                   <th className="py-2.5 font-semibold">Stock</th>
-                  <th className="py-2.5 font-semibold">Compliance</th>
-                  <th className="py-2.5 font-semibold">Status</th>
+                  <th className="py-2.5 font-semibold">Visibility</th>
                   <th className="py-2.5 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F3E5D5]">
-                {filtered.map((p) => (
-                  <tr
-                    key={p.id}
-                    className={editing.id === p.id && !isNewMode ? "bg-[#FFF7EE]/70" : ""}
-                  >
-                    <td className="py-3">
-                      <div className="flex items-center gap-2.5">
-                        <div className="h-9 w-9 rounded-lg overflow-hidden border border-[#EEDCC9] shrink-0">
-                          <ProductMedia product={p} noFallback />
+                {filtered.map((p) => {
+                  const pctOff = discountPercent(p.mrp, p.price);
+                  const isHidden = p.status !== "Published";
+                  return (
+                    <tr
+                      key={p.id}
+                      className={`${editing.id === p.id && !isNewMode ? "bg-[#FFF7EE]/70" : ""} ${isHidden ? "opacity-70" : ""}`}
+                    >
+                      <td className="py-3 pr-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="h-9 w-9 rounded-lg overflow-hidden border border-[#EEDCC9] shrink-0">
+                            <ProductMedia product={p} noFallback />
+                          </div>
+                          <div>
+                            <p className="font-bold text-[#1F1D1B]">{p.name}</p>
+                            <p className="text-[11px] text-[#5C554E]">{p.sku}</p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="font-bold text-[#1F1D1B]">{p.name}</p>
-                          <p className="text-[11px] text-[#5C554E]">{p.categoryName}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3 font-medium text-[#5C554E]">{p.sku}</td>
-                    <td className="py-3">
-                      <span className="font-bold text-[#1F1D1B]">{formatINR(p.price)}</span>{" "}
-                      <span className="text-[#8C8278] line-through">{formatINR(p.mrp)}</span>
-                    </td>
-                    <td className="py-3 font-bold">
-                      <span className={p.stock <= 12 ? "text-[#B45309]" : "text-[#15803D]"}>
-                        {p.stock} boxes
-                      </span>
-                    </td>
-                    <td className="py-3">
-                      <span className="rounded-full bg-[#FEE2E2] text-[#991B1B] px-2.5 py-0.5 font-bold">
-                        PESO + Green
-                      </span>
-                    </td>
-                    <td className="py-3">
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 font-bold ${
-                          p.status === "Published"
-                            ? "bg-[#DCFCE7] text-[#15803D]"
-                            : "bg-[#F3E5D5] text-[#5C554E]"
-                        }`}
-                      >
-                        {p.status}
-                      </span>
-                    </td>
-                    <td className="py-3 text-right space-x-2">
-                      <button
-                        type="button"
-                        onClick={() => startEditProduct(p)}
-                        className="font-bold text-[#C8430A] hover:underline cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(p)}
-                        className="text-[#8C8278] hover:text-[#991B1B] cursor-pointer"
-                        aria-label={`Delete ${p.name}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5 inline" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-3 pr-2">
+                        <select
+                          aria-label={`Change category for ${p.name}`}
+                          disabled={togglingId === p.id}
+                          value={p.categorySlug}
+                          onChange={(e) => void handleQuickCategoryChange(p, e.target.value)}
+                          className="rounded-lg border border-[#EEDCC9] bg-[#FFF7EE] px-2 py-1 text-[11px] font-semibold text-[#1F1D1B] cursor-pointer"
+                        >
+                          {categories.map((c) => (
+                            <option key={c.slug} value={c.slug}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-3 pr-2">
+                        <span className="font-bold text-[#1F1D1B]">{formatINR(p.price)}</span>{" "}
+                        <span className="text-[#8C8278] line-through">{formatINR(p.mrp)}</span>
+                        {pctOff > 0 && (
+                          <span className="ml-1.5 rounded-full bg-[#DCFCE7] text-[#15803D] px-2 py-0.5 text-[10px] font-bold">
+                            {pctOff}% OFF
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-2 font-bold">
+                        <span className={p.stock <= 12 ? "text-[#B45309]" : "text-[#15803D]"}>
+                          {p.stock} boxes
+                        </span>
+                      </td>
+                      <td className="py-3 pr-2">
+                        <button
+                          type="button"
+                          disabled={togglingId === p.id}
+                          onClick={() => void handleToggleVisibility(p)}
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                            p.status === "Published"
+                              ? "bg-[#DCFCE7] text-[#15803D] hover:bg-[#BBF7D0]"
+                              : "bg-[#FEE2E2] text-[#991B1B] hover:bg-[#FECACA]"
+                          }`}
+                          title={
+                            p.status === "Published"
+                              ? "Click to hide from store"
+                              : "Click to unhide and publish to store"
+                          }
+                        >
+                          {p.status === "Published" ? (
+                            <>
+                              <Eye className="w-3 h-3" /> Visible
+                            </>
+                          ) : (
+                            <>
+                              <EyeOff className="w-3 h-3" /> Hidden
+                            </>
+                          )}
+                        </button>
+                      </td>
+                      <td className="py-3 text-right space-x-2 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => startEditProduct(p)}
+                          className="font-bold text-[#C8430A] hover:underline cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleVisibility(p)}
+                          disabled={togglingId === p.id}
+                          className="font-semibold text-[#5C554E] hover:text-[#1F1D1B] cursor-pointer"
+                        >
+                          {p.status === "Published" ? "Hide" : "Unhide"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(p)}
+                          className="text-[#8C8278] hover:text-[#991B1B] cursor-pointer"
+                          aria-label={`Delete ${p.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5 inline" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -392,15 +549,35 @@ export default function AdminProductsPage() {
                 />
               </div>
               <div>
-                <label htmlFor="prod-cat" className="block text-xs font-bold mb-1">
-                  Category
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="prod-cat" className="block text-xs font-bold">
+                    Category
+                  </label>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setCatModalOpen(true)}
+                      className="font-bold text-[#C8430A] hover:underline cursor-pointer"
+                    >
+                      + Add Category
+                    </button>
+                    <Link href="/admin/categories" className="text-[#5C554E] hover:underline">
+                      Manage All
+                    </Link>
+                  </div>
+                </div>
                 <select
                   id="prod-cat"
                   value={editing.categorySlug}
-                  onChange={(e) =>
-                    setEditing({ ...editing, categorySlug: e.target.value as CategorySlug })
-                  }
+                  onChange={(e) => {
+                    const nextSlug = e.target.value as CategorySlug;
+                    const found = categories.find((c) => c.slug === nextSlug);
+                    setEditing({
+                      ...editing,
+                      categorySlug: nextSlug,
+                      categoryName: found?.name ?? editing.categoryName,
+                    });
+                  }}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
                 >
                   {categories.map((c) => (
@@ -535,10 +712,19 @@ export default function AdminProductsPage() {
             </div>
           </div>
 
-          {/* 3. Pricing & Inventory */}
-          <div className="space-y-3">
-            <h3 className="text-sm font-extrabold text-[#1F1D1B]">3. Pricing &amp; Inventory</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* 3. Pricing, Discounts & Inventory */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-extrabold text-[#1F1D1B]">
+                3. Pricing, Discounts &amp; Inventory
+              </h3>
+              {currentDiscountPct > 0 && (
+                <span className="rounded-full bg-[#DCFCE7] text-[#15803D] px-2.5 py-0.5 text-[11px] font-bold">
+                  {currentDiscountPct}% Product Discount Applied
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
               <div>
                 <label htmlFor="prod-mrp" className="block text-xs font-bold mb-1">
                   MRP (₹)
@@ -549,6 +735,24 @@ export default function AdminProductsPage() {
                   min={1}
                   value={editing.mrp}
                   onChange={(e) => setEditing({ ...editing, mrp: Number(e.target.value) })}
+                  className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="prod-discount-pct" className="block text-xs font-bold mb-1">
+                  Product Discount (%)
+                </label>
+                <input
+                  id="prod-discount-pct"
+                  type="number"
+                  min={0}
+                  max={95}
+                  value={currentDiscountPct}
+                  onChange={(e) => {
+                    const pct = Math.min(95, Math.max(0, Number(e.target.value) || 0));
+                    const nextPrice = Math.max(1, Math.round(editing.mrp * (1 - pct / 100)));
+                    setEditing({ ...editing, price: nextPrice });
+                  }}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
                 />
               </div>
@@ -578,6 +782,101 @@ export default function AdminProductsPage() {
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
                 />
               </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#FFF7EE] border border-[#EEDCC9] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-extrabold text-[#1F1D1B]">
+                    Bulk Quantity Tier Discounts
+                  </p>
+                  <p className="text-[11px] text-[#5C554E]">
+                    Automatic unit price discounts when customers buy multiple boxes (or configure{" "}
+                    <Link href="/admin/coupons#coupons-section" className="font-bold text-[#C8430A] hover:underline">
+                      Product Coupon Codes
+                    </Link>
+                    ).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditing({
+                      ...editing,
+                      bulkTiers: [
+                        ...(editing.bulkTiers ?? []),
+                        {
+                          minQty: 10,
+                          label: "10+ Boxes",
+                          unitPrice: Math.max(1, Math.round(editing.price * 0.9)),
+                        },
+                      ],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-white border border-[#EEDCC9] px-2.5 py-1.5 text-[11px] font-bold text-[#C8430A] hover:border-[#C8430A] cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" /> Add Discount Tier
+                </button>
+              </div>
+
+              {(editing.bulkTiers ?? []).length > 0 && (
+                <div className="space-y-2">
+                  {(editing.bulkTiers ?? []).map((tier, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <input
+                        type="number"
+                        min={1}
+                        aria-label={`Tier ${idx + 1} minimum quantity`}
+                        value={tier.minQty}
+                        onChange={(e) => {
+                          const next = [...(editing.bulkTiers ?? [])];
+                          next[idx] = { ...tier, minQty: Math.max(1, Number(e.target.value) || 1) };
+                          setEditing({ ...editing, bulkTiers: next });
+                        }}
+                        placeholder="Min Qty"
+                        className="col-span-3 rounded-lg border border-[#EEDCC9] bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        aria-label={`Tier ${idx + 1} label`}
+                        value={tier.label}
+                        onChange={(e) => {
+                          const next = [...(editing.bulkTiers ?? [])];
+                          next[idx] = { ...tier, label: e.target.value };
+                          setEditing({ ...editing, bulkTiers: next });
+                        }}
+                        placeholder="e.g., 10+ Boxes"
+                        className="col-span-5 rounded-lg border border-[#EEDCC9] bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        aria-label={`Tier ${idx + 1} unit price`}
+                        value={tier.unitPrice}
+                        onChange={(e) => {
+                          const next = [...(editing.bulkTiers ?? [])];
+                          next[idx] = { ...tier, unitPrice: Math.max(1, Number(e.target.value) || 1) };
+                          setEditing({ ...editing, bulkTiers: next });
+                        }}
+                        placeholder="Unit ₹"
+                        className="col-span-3 rounded-lg border border-[#EEDCC9] bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Remove tier ${idx + 1}`}
+                        onClick={() =>
+                          setEditing({
+                            ...editing,
+                            bulkTiers: (editing.bulkTiers ?? []).filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="col-span-1 text-[#8C8278] hover:text-[#991B1B] flex justify-center cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -746,6 +1045,104 @@ export default function AdminProductsPage() {
           </div>
         </form>
       </div>
+
+      {/* Quick Add Category Dialog */}
+      <Dialog.Root open={catModalOpen} onOpenChange={setCatModalOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-black/50 z-50" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[92vw] max-w-md bg-white rounded-3xl border border-[#EEDCC9] shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <Dialog.Title className="font-extrabold text-base text-[#1F1D1B]">
+                Add New Category
+              </Dialog.Title>
+              <Dialog.Close className="h-8 w-8 rounded-full border border-[#EEDCC9] flex items-center justify-center cursor-pointer">
+                <X className="w-4 h-4" />
+              </Dialog.Close>
+            </div>
+            {catError && (
+              <div className="rounded-xl bg-[#FEE2E2] text-[#991B1B] px-3 py-2 text-xs font-bold">
+                {catError}
+              </div>
+            )}
+            <form onSubmit={handleQuickAddCategory} className="space-y-3">
+              <div>
+                <label htmlFor="quick-cat-name" className="block text-xs font-bold mb-1">
+                  Category Name
+                </label>
+                <input
+                  id="quick-cat-name"
+                  required
+                  value={newCatName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNewCatName(val);
+                    if (!newCatSlugTouched) {
+                      setNewCatSlug(
+                        val
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, "-")
+                          .replace(/^-|-$/g, "")
+                      );
+                    }
+                  }}
+                  placeholder="e.g., Sky Shots"
+                  className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="quick-cat-slug" className="block text-xs font-bold mb-1">
+                    URL Slug
+                  </label>
+                  <input
+                    id="quick-cat-slug"
+                    required
+                    value={newCatSlug}
+                    onChange={(e) => {
+                      setNewCatSlugTouched(true);
+                      setNewCatSlug(e.target.value);
+                    }}
+                    placeholder="sky-shots"
+                    className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="quick-cat-price" className="block text-xs font-bold mb-1">
+                    Starting Price (₹)
+                  </label>
+                  <input
+                    id="quick-cat-price"
+                    type="number"
+                    min={1}
+                    value={newCatPrice}
+                    onChange={(e) => setNewCatPrice(Number(e.target.value))}
+                    className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="quick-cat-desc" className="block text-xs font-bold mb-1">
+                  Short Description
+                </label>
+                <input
+                  id="quick-cat-desc"
+                  value={newCatDesc}
+                  onChange={(e) => setNewCatDesc(e.target.value)}
+                  placeholder="Multi-shot aerial comets and festive sky displays."
+                  className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingCat}
+                className="w-full rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold text-xs py-2.5 cursor-pointer"
+              >
+                {savingCat ? "Creating Category..." : "Create & Select Category"}
+              </button>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </AdminShell>
   );
 }

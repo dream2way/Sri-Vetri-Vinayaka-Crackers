@@ -79,15 +79,53 @@ export function checkPincodeServiceability(pincode: string): PincodeEstimate {
   };
 }
 
+export function isProductEligibleForCoupon(
+  product: { id?: string; categorySlug?: string },
+  coupon: CouponRecord | undefined
+): boolean {
+  if (!coupon) return false;
+  const prodIds = coupon.applicableProductIds ?? [];
+  const catSlugs = coupon.applicableCategorySlugs ?? [];
+  if (prodIds.length === 0 && catSlugs.length === 0) return true;
+  if (product.id && prodIds.includes(product.id)) return true;
+  if (product.categorySlug && catSlugs.includes(product.categorySlug)) return true;
+  return false;
+}
+
+export function computeCouponDiscount(
+  entries: { product: { id?: string; categorySlug?: string }; lineSubtotal: number }[],
+  coupon: CouponRecord | undefined
+): { discount: number; eligibleSubtotal: number } {
+  if (!coupon || coupon.status !== "Active") {
+    return { discount: 0, eligibleSubtotal: 0 };
+  }
+  const eligibleSubtotal = entries.reduce(
+    (sum, e) => (isProductEligibleForCoupon(e.product, coupon) ? sum + e.lineSubtotal : sum),
+    0
+  );
+  if (eligibleSubtotal <= 0 || eligibleSubtotal < coupon.minOrder) {
+    return { discount: 0, eligibleSubtotal };
+  }
+  const rawDiscount =
+    coupon.discountType === "percent"
+      ? Math.round((eligibleSubtotal * coupon.value) / 100)
+      : coupon.value;
+  return {
+    discount: Math.min(eligibleSubtotal, Math.max(0, rawDiscount)),
+    eligibleSubtotal,
+  };
+}
+
 export function calculateCartTotals(
   entries: { product: Product; quantity: number }[],
   coupon: CouponRecord | undefined,
   options?: { isPickup?: boolean; baseShipping?: number }
 ) {
-  const subtotal = entries.reduce(
-    (sum, e) => sum + getEffectiveUnitPrice(e.product, e.quantity) * e.quantity,
-    0
-  );
+  const lineEntries = entries.map((e) => ({
+    product: e.product,
+    lineSubtotal: getEffectiveUnitPrice(e.product, e.quantity) * e.quantity,
+  }));
+  const subtotal = lineEntries.reduce((sum, e) => sum + e.lineSubtotal, 0);
   const mrpTotal = entries.reduce((sum, e) => sum + e.product.mrp * e.quantity, 0);
   const tierSavings = entries.reduce(
     (sum, e) =>
@@ -95,13 +133,7 @@ export function calculateCartTotals(
     0
   );
 
-  let discount = 0;
-  if (coupon && coupon.status === "Active" && subtotal >= coupon.minOrder) {
-    discount =
-      coupon.discountType === "percent"
-        ? Math.round((subtotal * coupon.value) / 100)
-        : coupon.value;
-  }
+  const { discount } = computeCouponDiscount(lineEntries, coupon);
 
   const taxable = Math.max(0, subtotal - discount);
   const gst = Math.round(taxable * 0.18);
