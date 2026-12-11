@@ -2,7 +2,7 @@
 
 import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import * as Checkbox from "@radix-ui/react-checkbox";
 import { Check, Search, SlidersHorizontal, ChevronRight } from "lucide-react";
 import { type CategorySlug } from "@/data/store";
@@ -10,6 +10,7 @@ import { useStore } from "@/context/StoreContext";
 import { ProductCard } from "@/components/ProductCard";
 
 function ShopContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const urlCat = searchParams.get("category") as CategorySlug | null;
 
@@ -66,11 +67,14 @@ function ShopContent() {
 
   const resetFilters = () => {
     setSearch("");
-    setCatSelection({ baseUrlCat: urlCat, cats: null });
+    setCatSelection({ baseUrlCat: null, cats: null });
     setPesoOnly(true);
     setInStockOnly(false);
     setMaxPrice(null);
     setPage(1);
+    if (urlCat) {
+      router.replace("/shop");
+    }
   };
 
   const filtered = useMemo(() => {
@@ -101,7 +105,8 @@ function ShopContent() {
   }, [products, effectiveSelectedCats, search, pesoOnly, inStockOnly, effectiveMaxPrice, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
-  const paginated = filtered.slice((page - 1) * perPage, page * perPage);
+  const currentPage = Math.min(page, totalPages);
+  const paginated = filtered.slice((currentPage - 1) * perPage, currentPage * perPage);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -142,7 +147,10 @@ function ShopContent() {
 
           <select
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            onChange={(e) => {
+              setSortBy(e.target.value as typeof sortBy);
+              setPage(1);
+            }}
             aria-label="Sort products"
             className="rounded-xl border border-[#EEDCC9] bg-white px-3.5 py-2.5 text-sm font-medium text-[#1F1D1B] focus:outline-none focus:border-[#C8430A]"
           >
@@ -288,13 +296,13 @@ function ShopContent() {
           {/* Pagination */}
           <div className="flex items-center justify-between pt-2">
             <span className="text-xs text-[#5C554E]">
-              Page {page} of {totalPages}
+              Page {currentPage} of {totalPages}
             </span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage <= 1}
+                onClick={() => setPage(Math.max(1, currentPage - 1))}
                 className="rounded-lg border border-[#EEDCC9] bg-white px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
               >
                 Prev
@@ -307,7 +315,7 @@ function ShopContent() {
                     type="button"
                     onClick={() => setPage(n)}
                     className={`h-8 w-8 rounded-lg text-xs font-bold ${
-                      page === n
+                      currentPage === n
                         ? "bg-[#C8430A] text-white"
                         : "bg-white border border-[#EEDCC9] text-[#1F1D1B]"
                     }`}
@@ -318,8 +326,8 @@ function ShopContent() {
               })}
               <button
                 type="button"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
                 className="rounded-lg border border-[#EEDCC9] bg-white px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
               >
                 Next

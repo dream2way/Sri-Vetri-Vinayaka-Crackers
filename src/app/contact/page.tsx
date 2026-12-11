@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { MapPin, Phone, Mail, Clock, MessageCircle, Send, CheckCircle2 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { formatWhatsappNumber } from "@/lib/utils";
 
 function generateContactEnquiryId(): string {
   return `SVV-ENQ-${Math.floor(2050 + Math.random() * 900)}`;
@@ -78,7 +79,7 @@ export default function ContactPage() {
             </ul>
 
             <a
-              href={`https://wa.me/${showroom.whatsappNumber}`}
+              href={`https://wa.me/${formatWhatsappNumber(showroom.whatsappNumber, "919876543210")}`}
               target="_blank"
               rel="noopener noreferrer"
               onClick={trackWhatsappClick}

@@ -4,11 +4,13 @@ import React from "react";
 import Link from "next/link";
 import { MessageCircle, ShoppingBag } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { formatWhatsappNumber } from "@/lib/utils";
 
 export function FloatingActions() {
   const { enquiryIds, cartCount, setCartOpen, toastMessage, showroom, trackWhatsappClick } =
     useStore();
-  const waHref = `https://wa.me/${showroom.whatsappNumber}?text=${encodeURIComponent(
+  const waNumber = formatWhatsappNumber(showroom.whatsappNumber, "919876543210");
+  const waHref = `https://wa.me/${waNumber}?text=${encodeURIComponent(
     `Hello ${showroom.brandName}, I have a question about your crackers catalogue & orders.`
   )}`;
 

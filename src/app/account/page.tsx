@@ -50,6 +50,7 @@ export default function CustomerAccountPage() {
     wishlistIds,
     savedLists,
     loadSavedListToEnquiry,
+    removeSavedList,
     toggleWishlist,
     addToCart,
     customerProfile,
@@ -321,6 +322,15 @@ export default function CustomerAccountPage() {
                   View All
                 </button>
               </div>
+              {orders.length === 0 ? (
+                <div className="rounded-xl bg-[#FFF7EE] border border-[#F3E5D5] p-6 text-center text-xs text-[#5C554E]">
+                  No orders placed yet.{" "}
+                  <Link href="/shop" className="font-bold text-[#C8430A] hover:underline">
+                    Browse crackers
+                  </Link>{" "}
+                  to start your first order.
+                </div>
+              ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
@@ -356,13 +366,28 @@ export default function CustomerAccountPage() {
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
           </div>
         )}
 
         {activeTab === "orders" && (
           <div className="space-y-4">
-            {orders.map((ord) => {
+            {orders.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-[#EEDCC9] p-8 text-center space-y-3">
+                <p className="font-bold text-sm text-[#1F1D1B]">No orders placed yet</p>
+                <p className="text-xs text-[#5C554E]">
+                  Your completed orders and GST invoices will appear here.
+                </p>
+                <Link
+                  href="/shop"
+                  className="inline-block rounded-xl bg-[#C8430A] text-white font-bold text-xs px-5 py-2.5"
+                >
+                  Shop Crackers
+                </Link>
+              </div>
+            ) : (
+            orders.map((ord) => {
               const steps = ["Confirmed", "Packed", "Dispatched", "Delivered"];
               const currentIdx = Math.max(0, steps.indexOf(ord.status));
               return (
@@ -425,14 +450,24 @@ export default function CustomerAccountPage() {
                   )}
                 </div>
               );
-            })}
+            })
+            )}
           </div>
         )}
 
         {activeTab === "enquiries" && (
           <div className="bg-white rounded-2xl border border-[#EEDCC9] p-6 space-y-4">
             <h2 className="font-extrabold text-base">My Submitted Enquiries</h2>
-            {enquiries.map((enq) => (
+            {enquiries.length === 0 ? (
+              <p className="text-xs text-[#5C554E]">
+                No enquiries submitted yet.{" "}
+                <Link href="/enquiry" className="font-bold text-[#C8430A] hover:underline">
+                  Create a Bulk Enquiry
+                </Link>
+                .
+              </p>
+            ) : (
+            enquiries.map((enq) => (
               <div
                 key={enq.id}
                 className="rounded-2xl border border-[#F3E5D5] bg-[#FFF7EE] p-4 space-y-2"
@@ -450,7 +485,8 @@ export default function CustomerAccountPage() {
                   </p>
                 )}
               </div>
-            ))}
+            ))
+            )}
           </div>
         )}
 
@@ -458,6 +494,15 @@ export default function CustomerAccountPage() {
           <div className="space-y-6">
             <div className="bg-white rounded-2xl border border-[#EEDCC9] p-6 space-y-4">
               <h2 className="font-extrabold text-base text-[#1F1D1B]">Saved Bulk Enquiry Lists</h2>
+              {savedLists.length === 0 ? (
+                <p className="text-xs text-[#5C554E]">
+                  No saved enquiry lists yet. Add items on the{" "}
+                  <Link href="/enquiry" className="font-bold text-[#C8430A] hover:underline">
+                    Bulk Enquiry
+                  </Link>{" "}
+                  page and save them for quick reordering.
+                </p>
+              ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {savedLists.map((list) => (
                   <div
@@ -470,25 +515,45 @@ export default function CustomerAccountPage() {
                         {list.productIds.length} products • Saved {list.date}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        loadSavedListToEnquiry(list.id);
-                        router.push("/enquiry");
-                      }}
-                      className="rounded-xl bg-[#C8430A] text-white px-3 py-2 text-xs font-bold cursor-pointer"
-                    >
-                      Open List
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          loadSavedListToEnquiry(list.id);
+                          router.push("/enquiry");
+                        }}
+                        className="rounded-xl bg-[#C8430A] text-white px-3 py-2 text-xs font-bold cursor-pointer"
+                      >
+                        Open List
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${list.name}`}
+                        onClick={() => void removeSavedList(list.id)}
+                        className="h-8 w-8 rounded-lg border border-[#EEDCC9] bg-white flex items-center justify-center text-[#8C8278] hover:text-[#991B1B] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
+              )}
             </div>
 
             <div className="space-y-3">
               <h2 className="font-extrabold text-base text-[#1F1D1B]">
                 Wishlisted Products ({wishlistedProducts.length})
               </h2>
+              {wishlistedProducts.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-[#EEDCC9] p-6 text-xs text-[#5C554E]">
+                  No wishlisted products yet. Tap the heart icon on any product in the{" "}
+                  <Link href="/shop" className="font-bold text-[#C8430A] hover:underline">
+                    catalogue
+                  </Link>{" "}
+                  to save it here.
+                </div>
+              ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {wishlistedProducts.map((p) => (
                   <div
@@ -524,6 +589,7 @@ export default function CustomerAccountPage() {
                   </div>
                 ))}
               </div>
+              )}
             </div>
           </div>
         )}

@@ -22,7 +22,7 @@ import {
 import { useStore } from "@/context/StoreContext";
 import { ProductArtwork, ProductMedia } from "@/components/FestiveArtwork";
 import { ProductCard } from "@/components/ProductCard";
-import { formatINR, discountPercent, getEffectiveUnitPrice } from "@/lib/utils";
+import { formatINR, discountPercent, getEffectiveUnitPrice, formatWhatsappNumber } from "@/lib/utils";
 
 export default function ProductDetailsPage({
   params,
@@ -97,10 +97,15 @@ export default function ProductDetailsPage({
   const thumbCount = hasCustomImages ? uploadedGallery.length : galleryVariants.length;
 
   const effectiveUnitPrice = getEffectiveUnitPrice(product, qty);
+  const activeTierMinQty =
+    [...(product.bulkTiers ?? [])]
+      .filter((t) => qty >= t.minQty)
+      .sort((a, b) => b.minQty - a.minQty)[0]?.minQty ?? null;
   const off = discountPercent(product.mrp, effectiveUnitPrice);
   const savings = Math.max(0, product.mrp - effectiveUnitPrice);
   const inEnquiry = enquiryIds.includes(product.id);
-  const waHref = `https://wa.me/${showroom.whatsappNumber}?text=${encodeURIComponent(
+  const waNumber = formatWhatsappNumber(showroom.whatsappNumber, "919876543210");
+  const waHref = `https://wa.me/${waNumber}?text=${encodeURIComponent(
     `Hello ${showroom.brandName}, I want to enquire about ${product.name} (SKU: ${product.sku}).`
   )}`;
 
@@ -255,38 +260,40 @@ export default function ProductDetailsPage({
             </span>
           </div>
 
-          <div>
-            <p className="text-xs font-bold text-[#1F1D1B] mb-2">Bulk &amp; Wholesale Tiers</p>
-            <div className="grid grid-cols-3 gap-2">
-              {product.bulkTiers.map((tier) => {
-                const isActive = effectiveUnitPrice === tier.unitPrice;
-                return (
-                  <button
-                    key={tier.label}
-                    type="button"
-                    onClick={() => {
-                      if (product.stock > 0 && product.stock < tier.minQty) {
-                        showToast(
-                          `Only ${product.stock} boxes in stock — ${tier.label} requires ${tier.minQty}+ boxes.`
-                        );
-                      }
-                      setQty(Math.min(product.stock || 1, tier.minQty));
-                    }}
-                    className={`rounded-xl border p-2.5 text-center transition-colors cursor-pointer ${
-                      isActive
-                        ? "border-[#C8430A] bg-[#FEECE2]"
-                        : "border-[#EEDCC9] bg-[#FDF4EA] hover:border-[#C8430A]"
-                    }`}
-                  >
-                    <p className="text-[11px] text-[#5C554E] font-medium">{tier.label}</p>
-                    <p className="text-sm font-extrabold text-[#C8430A] mt-0.5">
-                      {formatINR(tier.unitPrice)}
-                    </p>
-                  </button>
-                );
-              })}
+          {product.bulkTiers.length > 0 && (
+            <div>
+              <p className="text-xs font-bold text-[#1F1D1B] mb-2">Bulk &amp; Wholesale Tiers</p>
+              <div className="grid grid-cols-3 gap-2">
+                {product.bulkTiers.map((tier) => {
+                  const isActive = activeTierMinQty === tier.minQty;
+                  return (
+                    <button
+                      key={tier.label}
+                      type="button"
+                      onClick={() => {
+                        if (product.stock > 0 && product.stock < tier.minQty) {
+                          showToast(
+                            `Only ${product.stock} boxes in stock — ${tier.label} requires ${tier.minQty}+ boxes.`
+                          );
+                        }
+                        setQty(Math.min(product.stock || 1, tier.minQty));
+                      }}
+                      className={`rounded-xl border p-2.5 text-center transition-colors cursor-pointer ${
+                        isActive
+                          ? "border-[#C8430A] bg-[#FEECE2]"
+                          : "border-[#EEDCC9] bg-[#FDF4EA] hover:border-[#C8430A]"
+                      }`}
+                    >
+                      <p className="text-[11px] text-[#5C554E] font-medium">{tier.label}</p>
+                      <p className="text-sm font-extrabold text-[#C8430A] mt-0.5">
+                        {formatINR(tier.unitPrice)}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="grid grid-cols-2 gap-4 rounded-2xl bg-[#FDF4EA] border border-[#F3E5D5] p-4 text-xs">
             <div>

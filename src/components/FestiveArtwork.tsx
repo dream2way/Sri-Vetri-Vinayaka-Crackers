@@ -1,4 +1,6 @@
-import React from "react";
+"use client";
+
+import React, { useId } from "react";
 import { ImageOff } from "lucide-react";
 import type { CategorySlug, Product } from "@/data/store";
 
@@ -90,7 +92,8 @@ export function ProductArtwork({
 }) {
   const p = PALETTES[variant];
   const isCustomSlug = !BUILTIN_ART_SLUGS.has(categorySlug);
-  const gradId = `g-${String(categorySlug).replace(/[^a-zA-Z0-9_-]/g, "")}-${variant}`;
+  const uid = useId().replace(/:/g, "");
+  const gradId = `g-${String(categorySlug).replace(/[^a-zA-Z0-9_-]/g, "")}-${variant}-${uid}`;
 
   return (
     <div
@@ -238,12 +241,12 @@ export function ProductMedia({
   className = "w-full h-full",
   noFallback = false,
 }: {
-  product: Pick<Product, "name" | "categorySlug" | "artVariant" | "imageUrl">;
+  product: Pick<Product, "name" | "categorySlug" | "artVariant" | "imageUrl" | "galleryImages">;
   imageSrc?: string;
   className?: string;
   noFallback?: boolean;
 }) {
-  const src = imageSrc ?? product.imageUrl;
+  const src = imageSrc ?? (product.imageUrl || product.galleryImages?.[0]);
   if (src) {
     return (
       <div className={`relative overflow-hidden bg-[#FFF7EE] ${className}`}>

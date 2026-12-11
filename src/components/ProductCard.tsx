@@ -4,7 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { Heart, MessageCircle, ShoppingBag, ClipboardList, ShieldCheck } from "lucide-react";
 import type { Product } from "@/data/store";
-import { formatINR, discountPercent } from "@/lib/utils";
+import { formatINR, discountPercent, formatWhatsappNumber } from "@/lib/utils";
 import { ProductMedia } from "@/components/FestiveArtwork";
 import { useStore } from "@/context/StoreContext";
 
@@ -27,6 +27,7 @@ export function ProductCard({
   const waText = encodeURIComponent(
     `Hello ${showroom.brandName}, I'd like details & availability for ${product.name} (SKU: ${product.sku}).`
   );
+  const waNumber = formatWhatsappNumber(showroom.whatsappNumber, "919876543210");
 
   return (
     <article className="group bg-white rounded-2xl border border-[#EEDCC9] shadow-[0_2px_10px_rgba(31,29,27,0.03)] hover:shadow-[0_10px_28px_rgba(200,67,10,0.09)] hover:border-[#DFC3A6] transition-all duration-200 flex flex-col overflow-hidden">
@@ -156,7 +157,7 @@ export function ProductCard({
           </button>
 
           <a
-            href={`https://wa.me/${showroom.whatsappNumber}?text=${waText}`}
+            href={`https://wa.me/${waNumber}?text=${waText}`}
             target="_blank"
             rel="noopener noreferrer"
             onClick={trackWhatsappClick}

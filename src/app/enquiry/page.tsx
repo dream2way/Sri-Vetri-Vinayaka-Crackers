@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { ProductMedia } from "@/components/FestiveArtwork";
+import { formatWhatsappNumber } from "@/lib/utils";
 
 function generateEnquiryId(): string {
   return `SVV-ENQ-${Math.floor(2050 + Math.random() * 900)}`;
@@ -25,10 +26,14 @@ export default function BulkEnquiryPage() {
     removeFromEnquiry,
     clearEnquiry,
     addEnquiry,
+    savedLists,
     saveCurrentEnquiryAsList,
+    loadSavedListToEnquiry,
+    removeSavedList,
     showToast,
     showroom,
     customerProfile,
+    customerLoggedIn,
     trackWhatsappClick,
   } = useStore();
 
@@ -68,7 +73,8 @@ City: ${city || "[City]"}
 ${notes ? `Notes: ${notes}` : ""}
 (Wholesale / Bulk Enquiry)`;
 
-  const waHref = `https://wa.me/${showroom.whatsappNumber}?text=${encodeURIComponent(liveMessage)}`;
+  const waNumber = formatWhatsappNumber(showroom.whatsappNumber, "919876543210");
+  const waHref = `https://wa.me/${waNumber}?text=${encodeURIComponent(liveMessage)}`;
 
   const handleSubmitEnquiry = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -255,8 +261,50 @@ ${notes ? `Notes: ${notes}` : ""}
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8430A] text-[#C8430A] hover:bg-[#FEECE2] px-4 py-2 text-xs font-bold cursor-pointer"
               >
-                <BookmarkPlus className="w-4 h-4" /> Save List to Account
+                <BookmarkPlus className="w-4 h-4" />{" "}
+                {customerLoggedIn ? "Save List to Account" : "Save List Locally"}
               </button>
+            </div>
+          )}
+
+          {savedLists.length > 0 && (
+            <div className="bg-white rounded-2xl border border-[#EEDCC9] p-5 space-y-3">
+              <h2 className="font-extrabold text-sm text-[#1F1D1B]">
+                {customerLoggedIn ? "Saved Account Lists" : "Saved Lists on This Device"} (
+                {savedLists.length})
+              </h2>
+              <div className="space-y-2">
+                {savedLists.map((list) => (
+                  <div
+                    key={list.id}
+                    className="rounded-xl border border-[#F3E5D5] bg-[#FFF7EE] p-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-xs text-[#1F1D1B] truncate">{list.name}</p>
+                      <p className="text-[11px] text-[#5C554E]">
+                        {list.productIds.length} products • Saved {list.date}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => loadSavedListToEnquiry(list.id)}
+                        className="rounded-lg bg-[#C8430A] text-white px-3 py-1.5 text-[11px] font-bold cursor-pointer"
+                      >
+                        Load
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${list.name}`}
+                        onClick={() => void removeSavedList(list.id)}
+                        className="h-7 w-7 rounded-lg border border-[#EEDCC9] bg-white flex items-center justify-center text-[#8C8278] hover:text-[#991B1B] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

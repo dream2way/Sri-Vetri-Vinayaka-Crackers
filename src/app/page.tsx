@@ -18,7 +18,7 @@ import {
 import { useStore } from "@/context/StoreContext";
 import { ProductArtwork } from "@/components/FestiveArtwork";
 import { ProductCard } from "@/components/ProductCard";
-import { formatINR } from "@/lib/utils";
+import { formatINR, formatWhatsappNumber } from "@/lib/utils";
 
 export default function HomePage() {
   const { products, categories, showroom, trackWhatsappClick } = useStore();
@@ -363,7 +363,7 @@ export default function HomePage() {
                 Open Bulk Enquiry List
               </Link>
               <a
-                href={`https://wa.me/${showroom.whatsappNumber}`}
+                href={`https://wa.me/${formatWhatsappNumber(showroom.whatsappNumber, "919876543210")}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={trackWhatsappClick}

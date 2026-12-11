@@ -20,7 +20,7 @@
   --color-ink: #1F1D1B;
   --color-muted: #5C554E;
   --color-subtle: #8C8278;
-  --font-sans: "Plus Jakarta Sans", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 
 @layer base {
