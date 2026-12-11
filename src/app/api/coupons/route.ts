@@ -23,9 +23,9 @@ export async function POST(request: Request) {
     const code = String(body.code || "")
       .trim()
       .toUpperCase();
-    if (!code || !isValidDocId(code)) {
+    if (!code || /\s/.test(code) || !isValidDocId(code)) {
       return NextResponse.json(
-        { error: "Valid coupon code required" },
+        { error: "Valid coupon code without spaces is required" },
         { status: 400 }
       );
     }

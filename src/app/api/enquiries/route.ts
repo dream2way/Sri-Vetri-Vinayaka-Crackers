@@ -28,20 +28,32 @@ export async function POST(request: Request) {
     });
 
     const phoneStr = String(body.phone || "").trim();
+    const phoneNormalized = normalizeIndianPhone(phoneStr);
+    if (!phoneStr || phoneNormalized.length < 7) {
+      return NextResponse.json(
+        { error: "A valid phone or WhatsApp number is required" },
+        { status: 400 }
+      );
+    }
+
+    const customerName = String(body.customerName || "").trim() || "Guest Customer";
+    const city = String(body.city || "").trim() || "Sivakasi";
+    const itemsSummary = String(body.itemsSummary || "").trim() || "Bulk Selection";
+
     const created: DbEnquiry & { phoneNormalized?: string } = {
       id,
       date,
-      customerName: String(body.customerName || "Guest Customer"),
+      customerName,
       phone: phoneStr,
-      phoneNormalized: normalizeIndianPhone(phoneStr),
-      city: String(body.city || "Sivakasi"),
+      phoneNormalized,
+      city,
       channel: body.channel === "WhatsApp" ? "WhatsApp" : "Web Form",
       status: "New",
-      itemsSummary: String(body.itemsSummary || "Bulk Selection"),
+      itemsSummary,
       itemNames: Array.isArray(body.itemNames)
         ? body.itemNames.map(String)
         : [],
-      notes: String(body.notes || ""),
+      notes: String(body.notes || "").trim(),
       staffNote: "",
       createdAtMs: Date.now(),
     };

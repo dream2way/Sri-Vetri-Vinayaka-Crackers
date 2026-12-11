@@ -49,11 +49,17 @@ export async function POST(request: Request) {
       }
 
       const name = String(body.name || "").trim();
-      const city = String(body.city || "Sivakasi").trim();
+      const city = String(body.city || "").trim() || "Sivakasi";
       const isPhone = /^\+?\d[\d\s-]{6,}$/.test(identifier);
       const rawPhone = isPhone ? identifier : String(body.phone || "").trim();
       const phoneNormalized = normalizeIndianPhone(rawPhone);
-      if (isPhone && phoneNormalized.length < 10) {
+      if (isPhone && phoneNormalized.length !== 10) {
+        return NextResponse.json(
+          { error: "Please enter a valid 10-digit mobile number" },
+          { status: 400 }
+        );
+      }
+      if (!isPhone && rawPhone && phoneNormalized.length !== 10) {
         return NextResponse.json(
           { error: "Please enter a valid 10-digit mobile number" },
           { status: 400 }
@@ -139,26 +145,30 @@ export async function POST(request: Request) {
       });
     }
 
-    // Sign in by email, exact phone, or normalized mobile digits
+    // Sign in by email, exact phone, or normalized mobile digits (customers only)
+    const findCustomer = (
+      docs: FirebaseFirestore.QueryDocumentSnapshot<FirebaseFirestore.DocumentData>[]
+    ): DbUser | null => {
+      for (const d of docs) {
+        const candidate = d.data() as DbUser;
+        if (candidate.role === "CUSTOMER") return candidate;
+      }
+      return null;
+    };
+
     const byEmail = await db
       .collection(COLLECTIONS.users)
       .where("email", "==", identifier.toLowerCase())
-      .limit(1)
       .get();
 
-    let user: DbUser | null = byEmail.empty
-      ? null
-      : (byEmail.docs[0].data() as DbUser);
+    let user: DbUser | null = findCustomer(byEmail.docs);
 
     if (!user) {
       const byPhone = await db
         .collection(COLLECTIONS.users)
         .where("phone", "==", identifier)
-        .limit(1)
         .get();
-      if (!byPhone.empty) {
-        user = byPhone.docs[0].data() as DbUser;
-      }
+      user = findCustomer(byPhone.docs);
     }
 
     if (!user) {
@@ -167,11 +177,8 @@ export async function POST(request: Request) {
         const byNorm = await db
           .collection(COLLECTIONS.users)
           .where("phoneNormalized", "==", norm)
-          .limit(1)
           .get();
-        if (!byNorm.empty) {
-          user = byNorm.docs[0].data() as DbUser;
-        }
+        user = findCustomer(byNorm.docs);
       }
     }
 
@@ -187,13 +194,16 @@ export async function POST(request: Request) {
       );
     }
 
-    await setSessionCookie({
-      userId: user.id,
-      email: user.email,
-      name: user.name,
-      role: "CUSTOMER",
-      tokenVersion: user.tokenVersion ?? 0,
-    });
+    await setSessionCookie(
+      {
+        userId: user.id,
+        email: user.email,
+        name: user.name,
+        role: "CUSTOMER",
+        tokenVersion: user.tokenVersion ?? 0,
+      },
+      { rememberMe: body.rememberMe !== false }
+    );
 
     return NextResponse.json({
       user: {

@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { getSessionUser } from "@/lib/auth";
-import { sanitizeSafeUrl } from "@/lib/utils";
+import { formatWhatsappNumber, sanitizeSafeUrl } from "@/lib/utils";
+import { SHOWROOM } from "@/data/store";
 
 export async function PATCH(request: Request) {
   try {
@@ -47,6 +48,11 @@ export async function PATCH(request: Request) {
           patch[field] = sanitizeSafeUrl(body[field], "/shop") || "/shop";
         } else if (field === "specialOfferImageUrl") {
           patch[field] = sanitizeSafeUrl(body[field], "");
+        } else if (field === "whatsappNumber") {
+          patch[field] = formatWhatsappNumber(
+            String(body[field]),
+            SHOWROOM.whatsappNumber
+          );
         } else {
           patch[field] = String(body[field]);
         }

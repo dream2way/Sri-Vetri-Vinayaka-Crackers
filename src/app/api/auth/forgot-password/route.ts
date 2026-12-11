@@ -87,24 +87,28 @@ export async function POST(request: Request) {
         );
       }
 
+      const findCustomer = (
+        docs: FirebaseFirestore.QueryDocumentSnapshot<FirebaseFirestore.DocumentData>[]
+      ): DbUser | null => {
+        for (const d of docs) {
+          const candidate = d.data() as DbUser;
+          if (candidate.role === "CUSTOMER") return candidate;
+        }
+        return null;
+      };
+
       const byEmail = await db
         .collection(COLLECTIONS.users)
         .where("email", "==", identifier.toLowerCase())
-        .limit(1)
         .get();
-      let user: DbUser | null = byEmail.empty
-        ? null
-        : (byEmail.docs[0].data() as DbUser);
+      let user: DbUser | null = findCustomer(byEmail.docs);
 
       if (!user) {
         const byPhone = await db
           .collection(COLLECTIONS.users)
           .where("phone", "==", identifier)
-          .limit(1)
           .get();
-        if (!byPhone.empty) {
-          user = byPhone.docs[0].data() as DbUser;
-        }
+        user = findCustomer(byPhone.docs);
       }
 
       if (!user) {
@@ -113,11 +117,8 @@ export async function POST(request: Request) {
           const byNorm = await db
             .collection(COLLECTIONS.users)
             .where("phoneNormalized", "==", norm)
-            .limit(1)
             .get();
-          if (!byNorm.empty) {
-            user = byNorm.docs[0].data() as DbUser;
-          }
+          user = findCustomer(byNorm.docs);
         }
       }
 

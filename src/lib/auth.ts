@@ -129,15 +129,20 @@ export async function revokeUserSessions(userId: string) {
   }
 }
 
-export async function setSessionCookie(user: Omit<SessionPayload, "exp">) {
-  const token = createSessionToken(user);
+export async function setSessionCookie(
+  user: Omit<SessionPayload, "exp">,
+  options?: { rememberMe?: boolean }
+) {
+  const rememberMe = options?.rememberMe !== false;
+  const ttlSeconds = rememberMe ? 60 * 60 * 24 * 7 : 60 * 60 * 24;
+  const token = createSessionToken(user, ttlSeconds);
   const cookieStore = await cookies();
   const hdrs = await headers();
   cookieStore.set(COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    maxAge: 60 * 60 * 24 * 7,
+    ...(rememberMe ? { maxAge: 60 * 60 * 24 * 7 } : {}),
     secure: isHttpsRequest(hdrs),
   });
 }

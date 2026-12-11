@@ -22,8 +22,10 @@ export function CustomerAuthCard({
   const [phone, setPhone] = useState("");
   const [emailOrPhone, setEmailOrPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const identifierLooksLikePhone = /^\+?\d[\d\s-]{6,}$/.test(emailOrPhone.trim());
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,6 +39,7 @@ export function CustomerAuthCard({
           mode: tab === "register" ? "register" : "signin",
           identifier: emailOrPhone,
           password,
+          rememberMe,
           name: fullName,
           city,
           phone,
@@ -165,7 +168,7 @@ export function CustomerAuthCard({
               />
             </div>
 
-            {tab === "register" && (
+            {tab === "register" && !identifierLooksLikePhone && (
               <div>
                 <label htmlFor="auth-phone" className="block text-xs font-bold mb-1">
                   Mobile / WhatsApp Number (for order updates)
@@ -210,7 +213,12 @@ export function CustomerAuthCard({
             {tab === "signin" && (
               <div className="flex items-center justify-between text-xs">
                 <label className="inline-flex items-center gap-2 text-[#5C554E] cursor-pointer">
-                  <input type="checkbox" defaultChecked className="accent-[#C8430A]" />
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="accent-[#C8430A]"
+                  />
                   <span>Remember me</span>
                 </label>
                 <Link

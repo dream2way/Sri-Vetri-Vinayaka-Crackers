@@ -21,8 +21,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
     }
     const productId = String(body.productId || "").trim();
-    const author = String(body.author || "Verified Buyer").trim();
-    const city = String(body.city || "Tamil Nadu").trim();
+    const author = String(body.author || "").trim() || "Verified Buyer";
+    const city = String(body.city || "").trim() || "Tamil Nadu";
     const rawRating =
       body.rating === undefined || body.rating === null ? 5 : Number(body.rating);
     if (!Number.isFinite(rawRating) || rawRating < 1 || rawRating > 5) {
@@ -91,6 +91,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json(result);
   } catch (err) {
+    if (err instanceof Error && err.message === "Draft products cannot be reviewed") {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
     console.error("Create review error:", err);
     return NextResponse.json(
       { error: "Failed to submit review" },
