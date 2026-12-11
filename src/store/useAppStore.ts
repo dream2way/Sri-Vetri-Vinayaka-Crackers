@@ -94,6 +94,7 @@ export interface MutationResult {
   ok: boolean;
   error?: string;
   enquiry?: EnquiryRecord;
+  category?: Category;
 }
 
 export interface AppStoreState {
@@ -144,6 +145,7 @@ export interface AppStoreState {
   clearEnquiry: () => void;
   saveCurrentEnquiryAsList: (name: string) => Promise<void>;
   loadSavedListToEnquiry: (listId: string) => void;
+  removeSavedList: (id: string) => Promise<MutationResult>;
   toggleWishlist: (productId: string) => void;
   applyCoupon: (
     code: string,
@@ -284,14 +286,28 @@ export const useAppStore = create<AppStoreState>()(
           const reconciledEnquiryIds = data.products
             ? s.enquiryIds.filter((id) => publishedMap.has(id))
             : s.enquiryIds;
+          const reconciledWishlistIds = data.products
+            ? s.wishlistIds.filter((id) => publishedMap.has(id))
+            : s.wishlistIds;
+          const nextCoupons = data.coupons ?? s.coupons;
+          const reconciledCoupon =
+            data.coupons && s.appliedCoupon
+              ? nextCoupons.some(
+                  (c) => c.code === s.appliedCoupon && c.status === "Active"
+                )
+                ? s.appliedCoupon
+                : null
+              : s.appliedCoupon;
 
           return {
             bootstrapped: true,
             products: nextProducts,
             categories: data.categories ?? s.categories,
-            coupons: data.coupons ?? s.coupons,
+            coupons: nextCoupons,
+            appliedCoupon: reconciledCoupon,
             cartItems: reconciledCart,
             enquiryIds: reconciledEnquiryIds,
+            wishlistIds: reconciledWishlistIds,
             showroom: data.showroom
               ? {
                   brandName: data.showroom.brandName,
@@ -333,7 +349,12 @@ export const useAppStore = create<AppStoreState>()(
                     offerAlerts: true,
                   },
             addresses: data.session?.role === "CUSTOMER" ? data.addresses ?? [] : [],
-            savedLists: data.session?.role === "CUSTOMER" ? data.savedLists ?? [] : [],
+            savedLists:
+              data.session?.role === "CUSTOMER"
+                ? data.savedLists ?? []
+                : data.session
+                  ? []
+                  : s.savedLists,
             orders: data.session ? data.orders ?? [] : [],
             enquiries: data.session ? data.enquiries ?? [] : [],
             customers: data.session?.role === "ADMIN" ? data.customers ?? [] : [],
@@ -461,16 +482,39 @@ export const useAppStore = create<AppStoreState>()(
           productIds: [...ids],
         };
         set((s) => ({ savedLists: [list, ...s.savedLists] }));
-        get().showToast(`Saved list "${list.name}"`);
+        get().showToast(`Saved "${list.name}" locally on this device`);
       },
 
       loadSavedListToEnquiry: (listId) => {
         const found = get().savedLists.find((l) => l.id === listId);
         if (!found) return;
+        const publishedIds = new Set(
+          get()
+            .products.filter((p) => p.status === "Published")
+            .map((p) => p.id)
+        );
+        const validIds = found.productIds.filter((id) => publishedIds.has(id));
+        if (validIds.length === 0) {
+          get().showToast(`No active products remaining in "${found.name}"`);
+          return;
+        }
         set((s) => ({
-          enquiryIds: Array.from(new Set([...s.enquiryIds, ...found.productIds])),
+          enquiryIds: Array.from(new Set([...s.enquiryIds, ...validIds])),
         }));
         get().showToast(`Loaded "${found.name}" into Bulk Enquiry List`);
+      },
+
+      removeSavedList: async (id) => {
+        if (get().customerLoggedIn) {
+          const res = await apiJson(`/api/account?listId=${encodeURIComponent(id)}`, "DELETE");
+          if (!res.ok) {
+            get().showToast(res.error || "Failed to remove saved list");
+            return { ok: false, error: res.error };
+          }
+        }
+        set((s) => ({ savedLists: s.savedLists.filter((l) => l.id !== id) }));
+        get().showToast("Saved list removed");
+        return { ok: true };
       },
 
       toggleWishlist: (productId) => {
@@ -637,7 +681,7 @@ export const useAppStore = create<AppStoreState>()(
           return {
             products: exists
               ? s.products.map((p) => (p.id === saved.id ? saved : p))
-              : [saved, ...s.products],
+              : [...s.products, saved],
           };
         });
         get().showToast(`Saved "${saved.name}"`);
@@ -683,7 +727,7 @@ export const useAppStore = create<AppStoreState>()(
         });
         void get().refreshBootstrap();
         get().showToast(`Saved category "${saved.name}"`);
-        return { ok: true };
+        return { ok: true, category: saved };
       },
 
       deleteCategory: async (slug) => {
@@ -828,7 +872,13 @@ export const useAppStore = create<AppStoreState>()(
           get().showToast(res.error || "Failed to remove address");
           return { ok: false, error: res.error };
         }
-        set((s) => ({ addresses: s.addresses.filter((a) => a.id !== id) }));
+        set((s) => {
+          const remaining = s.addresses.filter((a) => a.id !== id);
+          if (remaining.length > 0 && !remaining.some((a) => a.isDefault)) {
+            remaining[0] = { ...remaining[0], isDefault: true };
+          }
+          return { addresses: remaining };
+        });
         get().showToast("Address removed");
         return { ok: true };
       },
@@ -878,6 +928,7 @@ export const useAppStore = create<AppStoreState>()(
         cartItems: state.cartItems,
         enquiryIds: state.enquiryIds,
         wishlistIds: state.wishlistIds,
+        savedLists: state.customerLoggedIn ? [] : state.savedLists,
         appliedCoupon: state.appliedCoupon,
         pincode: state.pincode,
       }),

@@ -1,6 +1,19 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { CouponRecord, Product } from "@/data/store";
+import { CATEGORIES, type Category, type CouponRecord, type Product } from "@/data/store";
+
+const CATEGORY_ORDER = new Map<string, number>(
+  CATEGORIES.map((c, idx) => [c.slug, idx])
+);
+
+export function sortCategories(list: Category[]): Category[] {
+  return [...list].sort((a, b) => {
+    const ia = CATEGORY_ORDER.get(a.slug) ?? Number.MAX_SAFE_INTEGER;
+    const ib = CATEGORY_ORDER.get(b.slug) ?? Number.MAX_SAFE_INTEGER;
+    if (ia !== ib) return ia - ib;
+    return a.name.localeCompare(b.name);
+  });
+}
 
 export function slugify(raw: string): string {
   return raw

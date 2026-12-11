@@ -152,9 +152,15 @@ async function runSeedIfEmpty() {
       });
     });
 
+    const productIdBySku = new Map(PRODUCTS.map((p) => [p.sku, p.id]));
     INITIAL_ORDERS.forEach((ord, idx) => {
       batch.set(db.collection(COLLECTIONS.orders).doc(ord.id), {
         ...ord,
+        items: ord.items.map((it) => ({
+          ...it,
+          productId: productIdBySku.get(it.sku) ?? undefined,
+        })),
+        stockDeducted: ord.status !== "Pending" || ord.paymentStatus === "Paid",
         userId: ord.customerEmail === "karthik@example.com" ? "CUS-101" : null,
         trackingNumber: ord.trackingNumber ?? null,
         createdAtMs: baseTime + idx,

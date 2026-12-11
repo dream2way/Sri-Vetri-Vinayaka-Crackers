@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -54,6 +54,7 @@ export default function CheckoutPage() {
   const {
     cart,
     appliedCoupon,
+    removeCoupon,
     coupons,
     addOrder,
     clearCart,
@@ -98,7 +99,7 @@ export default function CheckoutPage() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
-  const [methodTouched, setMethodTouched] = useState(false);
+  const methodTouchedRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [demoModal, setDemoModal] = useState<PendingGatewaySession | null>(null);
 
@@ -110,7 +111,7 @@ export default function CheckoutPage() {
           const configured = Boolean(d.configured);
           const demoAllowed = Boolean(d.demoAllowed);
           setGatewayStatus({ configured, demoAllowed, mode: d.mode });
-          if (!methodTouched) {
+          if (!methodTouchedRef.current) {
             if (configured || demoAllowed) {
               setPaymentMethod("UPI");
             } else {
@@ -120,7 +121,7 @@ export default function CheckoutPage() {
         }
       })
       .catch(() => {});
-  }, [methodTouched]);
+  }, []);
 
   const applySavedAddress = (addrId: string) => {
     const found = addresses.find((a) => a.id === addrId);
@@ -197,7 +198,7 @@ export default function CheckoutPage() {
           city: deliveryMode === "pickup" ? "Sivakasi" : city,
           pincode: deliveryMode === "pickup" ? "626123" : pincode,
           paymentMethod,
-          couponCode: appliedCoupon,
+          couponCode: totals.discount > 0 ? appliedCoupon : null,
           items: cart.map((c) => ({
             productId: c.product.id,
             sku: c.product.sku,
@@ -428,7 +429,7 @@ export default function CheckoutPage() {
                       autoComplete="street-address"
                       value={address}
                       onChange={(e) =>
-                        setFormDraft((d) => ({ ...d, selectedAddrId: undefined, address: e.target.value }))
+                        setFormDraft((d) => ({ ...d, selectedAddrId: "custom", address: e.target.value }))
                       }
                       className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                     />
@@ -443,7 +444,7 @@ export default function CheckoutPage() {
                         autoComplete="address-level2"
                         value={city}
                         onChange={(e) =>
-                          setFormDraft((d) => ({ ...d, selectedAddrId: undefined, city: e.target.value }))
+                          setFormDraft((d) => ({ ...d, selectedAddrId: "custom", city: e.target.value }))
                         }
                         className="w-1/2 rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                       />
@@ -455,7 +456,7 @@ export default function CheckoutPage() {
                         maxLength={6}
                         value={pincode}
                         onChange={(e) =>
-                          setFormDraft((d) => ({ ...d, selectedAddrId: undefined, pincode: e.target.value }))
+                          setFormDraft((d) => ({ ...d, selectedAddrId: "custom", pincode: e.target.value }))
                         }
                         className="w-1/2 rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2.5 text-sm"
                       />
@@ -534,7 +535,7 @@ export default function CheckoutPage() {
                     type="button"
                     disabled={onlineDisabled}
                     onClick={() => {
-                      setMethodTouched(true);
+                      methodTouchedRef.current = true;
                       setPaymentMethod(m.id as OrderRecord["paymentMethod"]);
                     }}
                     className={`rounded-2xl border p-3.5 flex flex-col items-center gap-1.5 text-xs font-bold ${
@@ -593,10 +594,28 @@ export default function CheckoutPage() {
               <span>Subtotal</span>
               <span className="font-bold text-[#1F1D1B]">{formatINR(totals.subtotal)}</span>
             </div>
+            {totals.tierSavings > 0 && (
+              <div className="flex justify-between text-[#15803D]">
+                <span>Bulk Tier Savings</span>
+                <span className="font-bold">−{formatINR(totals.tierSavings)}</span>
+              </div>
+            )}
             {totals.discount > 0 && (
               <div className="flex justify-between text-[#15803D]">
                 <span>Discount ({appliedCoupon})</span>
                 <span className="font-bold">−{formatINR(totals.discount)}</span>
+              </div>
+            )}
+            {appliedCoupon && totals.discount === 0 && (
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-[#FEF3C7] text-[#92400E] px-2.5 py-1.5 text-[11px] font-semibold">
+                <span>{appliedCoupon} inactive for current cart</span>
+                <button
+                  type="button"
+                  onClick={removeCoupon}
+                  className="underline cursor-pointer shrink-0"
+                >
+                  Remove
+                </button>
               </div>
             )}
             <div className="flex justify-between">

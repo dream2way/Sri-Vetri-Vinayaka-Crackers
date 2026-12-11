@@ -10,10 +10,17 @@ import {
 } from "@/lib/razorpay";
 import { confirmOrderAndDeductStock } from "@/lib/order-service";
 import { grantOrderAccessCookie } from "@/lib/auth";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { isValidDocId } from "@/lib/utils";
 
 export async function POST(request: Request) {
   try {
+    const limited = await enforceRateLimit(request, "payments:verify", {
+      limit: 30,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (limited) return limited;
+
     await ensureDatabaseSeeded();
     const db = getDb();
     const body = await request.json().catch(() => null);
@@ -50,6 +57,18 @@ export async function POST(request: Request) {
       if (cfg.configured || !cfg.demoAllowed) {
         return NextResponse.json(
           { error: "Demo payment verification is disabled in production." },
+          { status: 400 }
+        );
+      }
+      if (existing.status === "Cancelled") {
+        return NextResponse.json(
+          { error: "Cannot complete payment for a cancelled order." },
+          { status: 400 }
+        );
+      }
+      if (existing.paymentStatus === "Paid") {
+        return NextResponse.json(
+          { error: "This order has already been paid." },
           { status: 400 }
         );
       }

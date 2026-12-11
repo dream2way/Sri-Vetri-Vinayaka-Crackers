@@ -14,7 +14,7 @@ import {
   type DbUser,
 } from "@/lib/serializers";
 import type { Category, CouponRecord } from "@/data/store";
-import { normalizeIndianPhone } from "@/lib/utils";
+import { normalizeIndianPhone, sortCategories } from "@/lib/utils";
 
 function formatRelativeTime(createdAtMs: unknown, fallback: string): string {
   const ts = Number(createdAtMs || 0);
@@ -47,8 +47,10 @@ export async function GET() {
       ]);
 
     const showroom = showroomSnap.exists ? showroomSnap.data() : null;
-    const categories = categoriesSnap.docs.map((d) =>
-      serializeCategory({ slug: d.id, ...(d.data() as Partial<Category>) })
+    const categories = sortCategories(
+      categoriesSnap.docs.map((d) =>
+        serializeCategory({ slug: d.id, ...(d.data() as Partial<Category>) })
+      )
     );
     const isAdmin = session?.role === "ADMIN";
     const products = productsSnap.docs
@@ -137,16 +139,26 @@ export async function GET() {
 
       customers = dbUsers.map((u) => {
         const normPhone = u.phone ? normalizeIndianPhone(u.phone) : "";
-        const userOrders = rawOrders.filter(
-          (o) =>
-            o.userId === u.id &&
-            o.status !== "Cancelled" &&
-            !(
-              o.status === "Pending" &&
+        const userEmailLower = String(u.email || "").toLowerCase();
+        const userOrders = rawOrders.filter((o) => {
+          if (
+            o.status === "Cancelled" ||
+            (o.status === "Pending" &&
               o.paymentStatus !== "COD Pending" &&
-              o.paymentStatus !== "Paid"
-            )
-        );
+              o.paymentStatus !== "Paid")
+          ) {
+            return false;
+          }
+          if (o.userId === u.id) return true;
+          const emailMatch =
+            Boolean(userEmailLower) &&
+            String(o.customerEmail || "").toLowerCase() === userEmailLower;
+          const phoneMatch =
+            normPhone.length >= 10
+              ? normalizeIndianPhone(String(o.customerPhone || "")) === normPhone
+              : Boolean(u.phone) && o.customerPhone === u.phone;
+          return emailMatch || phoneMatch;
+        });
         const userEnquiriesCount = enquiries.filter((e) => {
           if (normPhone.length >= 10) {
             return normalizeIndianPhone(e.phone) === normPhone;

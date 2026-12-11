@@ -3,7 +3,7 @@ import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { getSessionUser } from "@/lib/auth";
 import { serializeCategory } from "@/lib/serializers";
-import { isValidDocId, slugify } from "@/lib/utils";
+import { isValidDocId, slugify, sortCategories } from "@/lib/utils";
 import type { Category } from "@/data/store";
 
 export async function GET() {
@@ -11,8 +11,10 @@ export async function GET() {
     await ensureDatabaseSeeded();
     const db = getDb();
     const snap = await db.collection(COLLECTIONS.categories).get();
-    const categories = snap.docs.map((d) =>
-      serializeCategory({ slug: d.id, ...(d.data() as Partial<Category>) })
+    const categories = sortCategories(
+      snap.docs.map((d) =>
+        serializeCategory({ slug: d.id, ...(d.data() as Partial<Category>) })
+      )
     );
     return NextResponse.json({ categories });
   } catch (err) {

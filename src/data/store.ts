@@ -75,6 +75,7 @@ export interface CartItem {
 
 export interface OrderRecord {
   id: string;
+  userId?: string | null;
   date: string;
   customerName: string;
   customerEmail: string;

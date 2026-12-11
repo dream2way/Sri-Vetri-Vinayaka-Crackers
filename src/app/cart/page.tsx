@@ -127,9 +127,10 @@ export default function CartPage() {
                         <span className="px-3 text-xs font-extrabold">{quantity}</span>
                         <button
                           type="button"
+                          disabled={quantity >= product.stock}
                           aria-label={`Increase quantity for ${product.name}`}
                           onClick={() => updateCartQty(product.id, quantity + 1)}
-                          className="h-8 w-8 flex items-center justify-center"
+                          className="h-8 w-8 flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>

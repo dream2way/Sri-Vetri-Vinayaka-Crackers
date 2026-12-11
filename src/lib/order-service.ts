@@ -386,11 +386,28 @@ export async function updateOrderStatusWithInventory(params: {
     >();
 
     if (shouldRestoreStock || shouldDeductStock) {
+      for (const item of existing.items || []) {
+        if (!item.productId && item.sku) {
+          const skuSnap = await tx.get(
+            db.collection(COLLECTIONS.products).where("sku", "==", item.sku).limit(1)
+          );
+          if (!skuSnap.empty) {
+            const docSnap = skuSnap.docs[0];
+            qtyByProduct.set(
+              docSnap.id,
+              (qtyByProduct.get(docSnap.id) ?? 0) + Number(item.qty || 0)
+            );
+            productSnaps.set(docSnap.id, docSnap);
+          }
+        }
+      }
       for (const productId of qtyByProduct.keys()) {
-        const snap = await tx.get(
-          db.collection(COLLECTIONS.products).doc(productId)
-        );
-        productSnaps.set(productId, snap);
+        if (!productSnaps.has(productId)) {
+          const snap = await tx.get(
+            db.collection(COLLECTIONS.products).doc(productId)
+          );
+          productSnaps.set(productId, snap);
+        }
       }
     }
 

@@ -93,6 +93,7 @@ export function serializeProduct(p: Partial<DbProduct> & { id: string }): Produc
 export function serializeOrder(o: Partial<DbOrder> & { id: string }): OrderRecord {
   return {
     id: o.id,
+    userId: o.userId ?? null,
     date: String(o.date || ""),
     customerName: String(o.customerName || ""),
     customerEmail: String(o.customerEmail || ""),
