@@ -34,7 +34,7 @@ export default function AdminEnquiriesPage() {
     return matchTab && matchSearch;
   });
 
-  const selected = enquiries.find((e) => e.id === selectedId) ?? filtered[0] ?? enquiries[0];
+  const selected = filtered.find((e) => e.id === selectedId) ?? filtered[0] ?? null;
 
   const [draft, setDraft] = useState<{
     id: string;

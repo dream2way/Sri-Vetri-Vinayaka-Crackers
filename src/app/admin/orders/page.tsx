@@ -37,7 +37,7 @@ export default function AdminOrdersPage() {
     return matchTab && matchSearch;
   });
 
-  const selected = orders.find((o) => o.id === selectedId) ?? filtered[0] ?? orders[0];
+  const selected = filtered.find((o) => o.id === selectedId) ?? filtered[0] ?? null;
   const [draft, setDraft] = useState<{
     id: string;
     status?: OrderRecord["status"];

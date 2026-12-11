@@ -20,7 +20,7 @@ import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/context/StoreContext";
 import type { Product, CategorySlug } from "@/data/store";
 import { ProductMedia } from "@/components/FestiveArtwork";
-import { discountPercent, formatINR } from "@/lib/utils";
+import { discountPercent, formatINR, slugify } from "@/lib/utils";
 
 export default function AdminProductsPage() {
   const { products, categories, saveProduct, deleteProduct, saveCategory, showToast } =
@@ -29,6 +29,7 @@ export default function AdminProductsPage() {
   const [catFilter, setCatFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [isNewMode, setIsNewMode] = useState(false);
+  const [prodSlugTouched, setProdSlugTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -76,6 +77,7 @@ export default function AdminProductsPage() {
     const suffix = Math.floor(100 + Math.random() * 899);
     const defaultCat = categories[0];
     setIsNewMode(true);
+    setProdSlugTouched(false);
     setFormError(null);
     setEditing({
       id: `prod-${Date.now()}`,
@@ -182,6 +184,7 @@ export default function AdminProductsPage() {
 
   const startEditProduct = (p: Product) => {
     setIsNewMode(false);
+    setProdSlugTouched(false);
     setFormError(null);
     setSelectedId(p.id);
     setDraftProduct(null);
@@ -204,6 +207,7 @@ export default function AdminProductsPage() {
       return;
     }
     setIsNewMode(false);
+    setProdSlugTouched(false);
     setSelectedId(editing.id);
     setDraftProduct(null);
   };
@@ -278,11 +282,13 @@ export default function AdminProductsPage() {
       setCatError(res.error || "Could not create category");
       return;
     }
+    const savedSlug = res.category?.slug ?? trimmedSlug;
+    const savedName = res.category?.name ?? trimmedName;
     if (editing) {
       setEditing((prev) => ({
         ...prev,
-        categorySlug: trimmedSlug,
-        categoryName: trimmedName,
+        categorySlug: savedSlug,
+        categoryName: savedName,
       }));
     }
     setNewCatName("");
@@ -563,12 +569,10 @@ export default function AdminProductsPage() {
                     setEditing({
                       ...editing,
                       name: nextName,
-                      slug: isNewMode
-                        ? nextName
-                            .toLowerCase()
-                            .replace(/[^a-z0-9]+/g, "-")
-                            .replace(/^-|-$/g, "") || editing.slug
-                        : editing.slug,
+                      slug:
+                        isNewMode && !prodSlugTouched
+                          ? slugify(nextName) || editing.slug
+                          : editing.slug,
                     });
                   }}
                   placeholder="e.g., Golden Star Sparklers 50cm"
@@ -794,13 +798,18 @@ export default function AdminProductsPage() {
                       ...editing,
                       price: nextPrice,
                       bulkTiers: (editing.bulkTiers ?? []).map((tier) =>
-                        tier.minQty === 1
-                          ? { ...tier, unitPrice: nextPrice }
-                          : tier.unitPrice > nextPrice
-                            ? { ...tier, unitPrice: nextPrice }
-                            : tier
+                        tier.minQty === 1 ? { ...tier, unitPrice: nextPrice } : tier
                       ),
                     });
+                  }}
+                  onBlur={() => {
+                    if (editing.price <= 0) return;
+                    setEditing((prev) => ({
+                      ...prev,
+                      bulkTiers: (prev.bulkTiers ?? []).map((tier) =>
+                        tier.unitPrice > prev.price ? { ...tier, unitPrice: prev.price } : tier
+                      ),
+                    }));
                   }}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
                 />
@@ -819,14 +828,22 @@ export default function AdminProductsPage() {
                     setEditing({
                       ...editing,
                       price: nextPrice,
-                      bulkTiers: (editing.bulkTiers ?? []).map((tier) =>
-                        tier.minQty === 1
-                          ? { ...tier, unitPrice: nextPrice }
-                          : nextPrice > 0 && tier.unitPrice > nextPrice
-                            ? { ...tier, unitPrice: nextPrice }
-                            : tier
-                      ),
+                      bulkTiers:
+                        nextPrice > 0
+                          ? (editing.bulkTiers ?? []).map((tier) =>
+                              tier.minQty === 1 ? { ...tier, unitPrice: nextPrice } : tier
+                            )
+                          : editing.bulkTiers,
                     });
+                  }}
+                  onBlur={() => {
+                    if (editing.price <= 0) return;
+                    setEditing((prev) => ({
+                      ...prev,
+                      bulkTiers: (prev.bulkTiers ?? []).map((tier) =>
+                        tier.unitPrice > prev.price ? { ...tier, unitPrice: prev.price } : tier
+                      ),
+                    }));
                   }}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
                 />
@@ -862,19 +879,25 @@ export default function AdminProductsPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    const existingTiers = editing.bulkTiers ?? [];
+                    const maxQty = existingTiers.reduce(
+                      (m, t) => Math.max(m, t.minQty),
+                      0
+                    );
+                    const nextMinQty = maxQty < 10 ? 10 : maxQty + 10;
                     setEditing({
                       ...editing,
                       bulkTiers: [
-                        ...(editing.bulkTiers ?? []),
+                        ...existingTiers,
                         {
-                          minQty: 10,
-                          label: "10+ Boxes",
+                          minQty: nextMinQty,
+                          label: `${nextMinQty}+ Boxes`,
                           unitPrice: Math.max(1, Math.round(editing.price * 0.9)),
                         },
                       ],
-                    })
-                  }
+                    });
+                  }}
                   className="inline-flex items-center gap-1 rounded-lg bg-white border border-[#EEDCC9] px-2.5 py-1.5 text-[11px] font-bold text-[#C8430A] hover:border-[#C8430A] cursor-pointer"
                 >
                   <Plus className="w-3 h-3" /> Add Discount Tier
@@ -889,10 +912,17 @@ export default function AdminProductsPage() {
                         type="number"
                         min={1}
                         aria-label={`Tier ${idx + 1} minimum quantity`}
-                        value={tier.minQty}
+                        value={tier.minQty || ""}
                         onChange={(e) => {
                           const next = [...(editing.bulkTiers ?? [])];
-                          next[idx] = { ...tier, minQty: Math.max(1, Number(e.target.value) || 1) };
+                          const val = e.target.value === "" ? 0 : Math.max(0, Number(e.target.value) || 0);
+                          next[idx] = { ...tier, minQty: val };
+                          setEditing({ ...editing, bulkTiers: next });
+                        }}
+                        onBlur={() => {
+                          if (tier.minQty >= 1) return;
+                          const next = [...(editing.bulkTiers ?? [])];
+                          next[idx] = { ...tier, minQty: 1 };
                           setEditing({ ...editing, bulkTiers: next });
                         }}
                         placeholder="Min Qty"
@@ -913,10 +943,17 @@ export default function AdminProductsPage() {
                         type="number"
                         min={1}
                         aria-label={`Tier ${idx + 1} unit price`}
-                        value={tier.unitPrice}
+                        value={tier.unitPrice || ""}
                         onChange={(e) => {
                           const next = [...(editing.bulkTiers ?? [])];
-                          next[idx] = { ...tier, unitPrice: Math.max(1, Number(e.target.value) || 1) };
+                          const val = e.target.value === "" ? 0 : Math.max(0, Number(e.target.value) || 0);
+                          next[idx] = { ...tier, unitPrice: val };
+                          setEditing({ ...editing, bulkTiers: next });
+                        }}
+                        onBlur={() => {
+                          if (tier.unitPrice >= 1) return;
+                          const next = [...(editing.bulkTiers ?? [])];
+                          next[idx] = { ...tier, unitPrice: Math.max(1, editing.price || 1) };
                           setEditing({ ...editing, bulkTiers: next });
                         }}
                         placeholder="Unit ₹"
@@ -1051,7 +1088,10 @@ export default function AdminProductsPage() {
                   id="prod-slug"
                   required
                   value={editing.slug}
-                  onChange={(e) => setEditing({ ...editing, slug: e.target.value })}
+                  onChange={(e) => {
+                    setProdSlugTouched(true);
+                    setEditing({ ...editing, slug: e.target.value });
+                  }}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
                 />
               </div>
@@ -1099,10 +1139,10 @@ export default function AdminProductsPage() {
 
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || uploading}
               className="rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold text-xs px-6 py-3 cursor-pointer"
             >
-              {saving ? "SAVING..." : "SAVE PRODUCT LISTING"}
+              {saving ? "SAVING..." : uploading ? "UPLOADING IMAGE..." : "SAVE PRODUCT LISTING"}
             </button>
           </div>
         </form>

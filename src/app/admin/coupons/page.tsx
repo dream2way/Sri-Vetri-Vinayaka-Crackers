@@ -47,6 +47,7 @@ export default function AdminCouponsPage() {
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [productSearch, setProductSearch] = useState("");
   const [saving, setSaving] = useState(false);
+  const [busyCode, setBusyCode] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const uploadedProductImages = products
@@ -439,8 +440,13 @@ export default function AdminCouponsPage() {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => void toggleCouponStatus(c.code)}
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold cursor-pointer ${
+                        disabled={busyCode === c.code}
+                        onClick={async () => {
+                          setBusyCode(c.code);
+                          await toggleCouponStatus(c.code);
+                          setBusyCode(null);
+                        }}
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
                           c.status === "Active"
                             ? "bg-[#DCFCE7] text-[#15803D]"
                             : "bg-[#FEE2E2] text-[#991B1B]"
@@ -450,9 +456,15 @@ export default function AdminCouponsPage() {
                       </button>
                       <button
                         type="button"
+                        disabled={busyCode === c.code}
                         aria-label={`Delete coupon ${c.code}`}
-                        onClick={() => void deleteCoupon(c.code)}
-                        className="text-[#8C8278] hover:text-[#991B1B] cursor-pointer"
+                        onClick={async () => {
+                          if (!window.confirm(`Delete coupon "${c.code}" permanently?`)) return;
+                          setBusyCode(c.code);
+                          await deleteCoupon(c.code);
+                          setBusyCode(null);
+                        }}
+                        className="text-[#8C8278] hover:text-[#991B1B] cursor-pointer disabled:opacity-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -514,7 +526,13 @@ export default function AdminCouponsPage() {
                 <select
                   id="cp-type"
                   value={discountType}
-                  onChange={(e) => setDiscountType(e.target.value as "percent" | "flat")}
+                  onChange={(e) => {
+                    const nextType = e.target.value as "percent" | "flat";
+                    setDiscountType(nextType);
+                    if (nextType === "percent" && value > 100) {
+                      setValue(100);
+                    }
+                  }}
                   className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
                 >
                   <option value="percent">Percentage (%)</option>

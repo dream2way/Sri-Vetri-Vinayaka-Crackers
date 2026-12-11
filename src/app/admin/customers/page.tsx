@@ -42,6 +42,7 @@ export default function AdminCustomersPage() {
         ) {
           return false;
         }
+        if (o.userId === selected.id) return true;
         const emailMatch =
           Boolean(selected.email) &&
           o.customerEmail.toLowerCase() === selected.email.toLowerCase();

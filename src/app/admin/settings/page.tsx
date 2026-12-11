@@ -39,6 +39,7 @@ export default function AdminSettingsPage() {
 
   const [draft, setDraft] = useState<Partial<ShowroomConfig>>({});
   const brandName = draft.brandName ?? showroom.brandName;
+  const shortName = draft.shortName ?? showroom.shortName;
   const phone = draft.phone ?? showroom.phone;
   const whatsappNumber = draft.whatsappNumber ?? showroom.whatsappNumber;
   const email = draft.email ?? showroom.email;
@@ -55,6 +56,7 @@ export default function AdminSettingsPage() {
     setSaving(true);
     const res = await updateShowroom({
       brandName: brandName.trim(),
+      shortName: shortName.trim(),
       phone: phone.trim(),
       whatsappNumber: whatsappNumber.trim(),
       email: email.trim(),
@@ -138,6 +140,18 @@ export default function AdminSettingsPage() {
                 required
                 value={brandName}
                 onChange={(e) => setDraft((d) => ({ ...d, brandName: e.target.value }))}
+                className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="set-short-name" className="block text-xs font-bold mb-1">
+                Short / Display Name
+              </label>
+              <input
+                id="set-short-name"
+                required
+                value={shortName}
+                onChange={(e) => setDraft((d) => ({ ...d, shortName: e.target.value }))}
                 className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
               />
             </div>

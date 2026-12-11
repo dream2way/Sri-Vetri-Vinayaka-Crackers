@@ -5,7 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/context/StoreContext";
 import { ProductArtwork } from "@/components/FestiveArtwork";
-import { formatINR } from "@/lib/utils";
+import { formatINR, slugify } from "@/lib/utils";
 import type { Category, CategorySlug } from "@/data/store";
 
 export default function AdminCategoriesPage() {
@@ -45,9 +45,7 @@ export default function AdminCategoriesPage() {
     setErrorMsg(null);
     setSaving(true);
     const resolvedSlug = (
-      editingCat?.slug ||
-      slug.trim() ||
-      name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")
+      editingCat?.slug || slugify(slug || name)
     ) as CategorySlug;
     const res = await saveCategory({
       name: name.trim(),
@@ -188,12 +186,7 @@ export default function AdminCategoriesPage() {
                   const val = e.target.value;
                   setName(val);
                   if (!slugTouched) {
-                    setSlug(
-                      val
-                        .toLowerCase()
-                        .replace(/[^a-z0-9]+/g, "-")
-                        .replace(/^-|-$/g, "")
-                    );
+                    setSlug(slugify(val));
                   }
                 }}
                 placeholder="e.g., Sky Shots"

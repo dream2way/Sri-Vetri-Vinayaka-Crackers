@@ -102,7 +102,7 @@ export default function AdminDashboardPage() {
     const cutoff = range === "Last 7 Days" ? sevenDaysAgoTs : 0;
     const sorted = Array.from(byDate.values()).sort((a, b) => a.ts - b.ts);
     const windowed =
-      cutoff > 0 ? sorted.filter((entry) => entry.ts === 0 || entry.ts >= cutoff) : sorted;
+      cutoff > 0 ? sorted.filter((entry) => entry.ts >= cutoff) : sorted;
     return windowed.slice(range === "Last 7 Days" ? -7 : -12);
   }, [activeOrders, enquiries, range, sevenDaysAgoTs]);
 
