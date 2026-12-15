@@ -55,12 +55,20 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+    if (admin.active === false) {
+      return NextResponse.json(
+        { error: "This staff account has been deactivated." },
+        { status: 403 }
+      );
+    }
 
+    const staffRole = admin.staffRole || "Owner";
     await setSessionCookie({
       userId: admin.id,
       email: admin.email,
       name: admin.name,
       role: "ADMIN",
+      staffRole,
       tokenVersion: admin.tokenVersion ?? 0,
     });
 
@@ -70,6 +78,7 @@ export async function POST(request: Request) {
         name: admin.name,
         email: admin.email,
         role: admin.role,
+        staffRole,
       },
     });
   } catch (err) {
@@ -83,6 +92,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    await ensureDatabaseSeeded();
     const session = await getSessionUser();
     if (!session || session.role !== "ADMIN") {
       return NextResponse.json(
@@ -134,6 +144,7 @@ export async function PATCH(request: Request) {
       email: admin.email,
       name: admin.name,
       role: "ADMIN",
+      staffRole: admin.staffRole || "Owner",
       tokenVersion: nextTokenVersion,
     });
     await logAdminActivity({
@@ -154,7 +165,7 @@ export async function PATCH(request: Request) {
 
 export async function DELETE() {
   const session = await getSessionUser();
-  if (session?.userId) {
+  if (session?.userId && session.role === "ADMIN") {
     await revokeUserSessions(session.userId);
   }
   await clearSessionCookie();

@@ -19,15 +19,21 @@ export default function CartPage() {
     pincode,
     setPincode,
     convertCartToEnquiry,
+    showroom,
   } = useStore();
 
   const [couponInput, setCouponInput] = useState("");
   const [couponError, setCouponError] = useState<string | null>(null);
 
   const activeCouponObj = coupons.find((c) => c.code === appliedCoupon);
-  const pinInfo = checkPincodeServiceability(pincode);
+  const pinInfo = checkPincodeServiceability(pincode, {
+    tnShippingFee: showroom.tnShippingFee,
+    southIndiaShippingFee: showroom.southIndiaShippingFee,
+  });
   const totals = calculateCartTotals(cart, activeCouponObj, {
     baseShipping: pinInfo.baseShipping,
+    freeShippingThreshold: showroom.freeShippingThreshold,
+    gstRatePercent: showroom.gstRatePercent,
   });
 
   const handleApplyCoupon = (e: React.FormEvent) => {
@@ -238,7 +244,7 @@ export default function CartPage() {
                 </div>
               )}
               <div className="flex justify-between">
-                <span>GST (18% HSN 3604)</span>
+                <span>GST ({showroom.gstRatePercent ?? 18}% HSN 3604)</span>
                 <span className="font-bold text-[#1F1D1B]">{formatINR(totals.gst)}</span>
               </div>
               <div className="flex justify-between">
@@ -254,9 +260,9 @@ export default function CartPage() {
             </div>
 
             <div className="space-y-2.5">
-              {totals.subtotal < 500 && (
+              {totals.subtotal < (showroom.minParcelOrder ?? 500) && (
                 <p className="rounded-xl bg-[#FEF3C7] text-[#92400E] px-3 py-2 text-[11px] font-semibold">
-                  Add {formatINR(500 - totals.subtotal)} more for parcel dispatch (minimum ₹500), or choose Showroom Pickup at checkout.
+                  Add {formatINR((showroom.minParcelOrder ?? 500) - totals.subtotal)} more for parcel dispatch (minimum {formatINR(showroom.minParcelOrder ?? 500)}), or choose Showroom Pickup at checkout.
                 </p>
               )}
               <Link

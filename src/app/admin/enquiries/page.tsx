@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
-import { MessageCircle, Search } from "lucide-react";
+import React, { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { MessageCircle, Search, Trash2 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/context/StoreContext";
 import { formatWhatsappNumber } from "@/lib/utils";
@@ -15,12 +16,15 @@ const TABS: ("All" | EnquiryRecord["status"])[] = [
   "Closed",
 ];
 
-export default function AdminEnquiriesPage() {
-  const { enquiries, updateEnquiryStatus, showroom } = useStore();
+function AdminEnquiriesContent() {
+  const searchParams = useSearchParams();
+  const queryEnqId = searchParams.get("id") || "";
+  const { enquiries, updateEnquiryStatus, deleteEnquiry, showroom } = useStore();
   const [tab, setTab] = useState<(typeof TABS)[number]>("All");
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState(enquiries[0]?.id ?? "");
+  const [selectedId, setSelectedId] = useState(queryEnqId);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const filtered = enquiries.filter((e) => {
     const matchTab = tab === "All" || e.status === tab;
@@ -34,7 +38,8 @@ export default function AdminEnquiriesPage() {
     return matchTab && matchSearch;
   });
 
-  const selected = filtered.find((e) => e.id === selectedId) ?? filtered[0] ?? null;
+  const activeTargetId = selectedId || queryEnqId;
+  const selected = filtered.find((e) => e.id === activeTargetId) ?? filtered[0] ?? null;
 
   const [draft, setDraft] = useState<{
     id: string;
@@ -64,12 +69,31 @@ export default function AdminEnquiriesPage() {
     if (res.ok) setDraft(null);
   };
 
-  const replyPhone = formatWhatsappNumber(selected?.phone, showroom.whatsappNumber);
-  const replyHref = selected
-    ? `https://wa.me/${replyPhone}?text=${encodeURIComponent(
-        `Hello ${selected.customerName}, regarding your ${showroom.brandName} enquiry (${selected.id}) for ${selected.itemNames.join(", ")}:`
-      )}`
-    : "#";
+  const handleDelete = async () => {
+    if (!selected) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Delete enquiry ${selected.id} from "${selected.customerName}" permanently?`)
+    ) {
+      return;
+    }
+    setDeleting(true);
+    const res = await deleteEnquiry(selected.id);
+    setDeleting(false);
+    if (res.ok) setDraft(null);
+  };
+
+  const phoneDigits = (selected?.phone || "").replace(/\D/g, "");
+  const hasValidReplyPhone = phoneDigits.length >= 7;
+  const replyPhone = hasValidReplyPhone
+    ? formatWhatsappNumber(selected?.phone, showroom.whatsappNumber)
+    : "";
+  const replyHref =
+    selected && hasValidReplyPhone
+      ? `https://wa.me/${replyPhone}?text=${encodeURIComponent(
+          `Hello ${selected.customerName}, regarding your ${showroom.brandName} enquiry (${selected.id}) for ${selected.itemNames.join(", ")}:`
+        )}`
+      : undefined;
 
   return (
     <AdminShell>
@@ -158,7 +182,7 @@ export default function AdminEnquiriesPage() {
                       </span>
                     </div>
                     <p className="text-xs text-[#5C554E] mt-1">
-                      {enq.city} • {enq.itemNames.length} items • Submitted {enq.date}
+                      {enq.city} • {enq.channel} • {enq.itemNames.length} items • Submitted {enq.date}
                     </p>
                   </button>
                 ))
@@ -169,17 +193,28 @@ export default function AdminEnquiriesPage() {
           {selected && (
             <div className="lg:col-span-5 bg-white rounded-3xl border border-[#EEDCC9] p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-extrabold text-base text-[#1F1D1B]">
-                  Enquiry Details: {selected.id}
-                </h2>
-                <a
-                  href={replyHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#15803D] text-white px-2.5 py-1.5 text-[11px] font-bold"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" /> Reply
-                </a>
+                <div>
+                  <h2 className="font-extrabold text-base text-[#1F1D1B]">
+                    Enquiry Details: {selected.id}
+                  </h2>
+                  <p className="text-[11px] text-[#5C554E]">
+                    {selected.channel} • {selected.date}
+                  </p>
+                </div>
+                {replyHref ? (
+                  <a
+                    href={replyHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#15803D] text-white px-2.5 py-1.5 text-[11px] font-bold"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" /> Reply
+                  </a>
+                ) : (
+                  <span className="text-[11px] font-semibold text-[#991B1B]">
+                    No valid phone
+                  </span>
+                )}
               </div>
 
               <div className="rounded-2xl bg-[#FDF4EA] border border-[#F3E5D5] p-4 text-xs space-y-1.5">
@@ -187,16 +222,22 @@ export default function AdminEnquiriesPage() {
                   <strong className="text-[#1F1D1B]">Customer:</strong> {selected.customerName}
                 </p>
                 <p>
-                  <strong className="text-[#1F1D1B]">WhatsApp:</strong> {selected.phone}
+                  <strong className="text-[#1F1D1B]">WhatsApp / Phone:</strong> {selected.phone}
                 </p>
                 <p>
                   <strong className="text-[#1F1D1B]">City:</strong> {selected.city}
                 </p>
+                {selected.itemsSummary && (
+                  <p>
+                    <strong className="text-[#1F1D1B]">Summary:</strong> {selected.itemsSummary}
+                  </p>
+                )}
                 <p>
-                  <strong className="text-[#1F1D1B]">Items:</strong> {selected.itemNames.join(", ")}
+                  <strong className="text-[#1F1D1B]">Items:</strong>{" "}
+                  {selected.itemNames.length > 0 ? selected.itemNames.join(", ") : "—"}
                 </p>
                 <p>
-                  <strong className="text-[#1F1D1B]">Message:</strong> {selected.notes}
+                  <strong className="text-[#1F1D1B]">Message:</strong> {selected.notes || "—"}
                 </p>
               </div>
 
@@ -244,18 +285,44 @@ export default function AdminEnquiriesPage() {
                 />
               </div>
 
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleSave}
-                className="w-full rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold text-xs py-3 cursor-pointer"
-              >
-                {saving ? "Saving Update..." : "Save Enquiry Update"}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={saving || deleting}
+                  onClick={handleSave}
+                  className="flex-1 rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold text-xs py-3 px-4 cursor-pointer"
+                >
+                  {saving ? "Saving Update..." : "Save Enquiry Update"}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving || deleting}
+                  onClick={handleDelete}
+                  aria-label={`Delete enquiry ${selected.id}`}
+                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#FECACA] bg-[#FEE2E2] hover:bg-[#FECACA] text-[#991B1B] font-bold text-xs px-3.5 py-3 cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {deleting ? "Deleting..." : "Delete"}
+                </button>
+              </div>
             </div>
           )}
         </div>
       </div>
     </AdminShell>
+  );
+}
+
+export default function AdminEnquiriesPage() {
+  return (
+    <Suspense
+      fallback={
+        <AdminShell>
+          <div className="p-6 text-xs text-[#5C554E]">Loading enquiries...</div>
+        </AdminShell>
+      }
+    >
+      <AdminEnquiriesContent />
+    </Suspense>
   );
 }

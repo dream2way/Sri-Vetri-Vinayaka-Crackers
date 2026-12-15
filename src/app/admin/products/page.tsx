@@ -15,6 +15,8 @@ import {
   Sparkles,
   Tag,
   FolderPlus,
+  Download,
+  Star,
 } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/context/StoreContext";
@@ -23,11 +25,21 @@ import { ProductMedia } from "@/components/FestiveArtwork";
 import { discountPercent, formatINR, slugify } from "@/lib/utils";
 
 export default function AdminProductsPage() {
-  const { products, categories, saveProduct, deleteProduct, saveCategory, showToast } =
-    useStore();
+  const {
+    products,
+    categories,
+    saveProduct,
+    deleteProduct,
+    deleteProductReview,
+    saveCategory,
+    refreshBootstrap,
+    showToast,
+  } = useStore();
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [isNewMode, setIsNewMode] = useState(false);
   const [prodSlugTouched, setProdSlugTouched] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -194,10 +206,19 @@ export default function AdminProductsPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    if (editing.price <= 0 || editing.mrp <= 0 || editing.price > editing.mrp) {
+      setFormError("MRP and Selling Price must be > 0, and Selling Price cannot exceed MRP.");
+      return;
+    }
     setSaving(true);
     const cat = categories.find((c) => c.slug === editing.categorySlug);
+    const clampedTiers = (editing.bulkTiers ?? []).map((tier) => ({
+      ...tier,
+      unitPrice: Math.min(editing.price, Math.max(1, tier.unitPrice || editing.price)),
+    }));
     const res = await saveProduct({
       ...editing,
+      bulkTiers: clampedTiers,
       categoryName: cat?.name ?? editing.categoryName,
       shortDesc: editing.shortDesc || editing.overviewBody.slice(0, 120),
     });
@@ -301,6 +322,64 @@ export default function AdminProductsPage() {
 
   const currentDiscountPct = editing ? discountPercent(editing.mrp, editing.price) : 0;
 
+  const filteredIds = filtered.map((p) => p.id);
+  const allFilteredSelected =
+    filteredIds.length > 0 && filteredIds.every((id) => selectedBulkIds.includes(id));
+
+  const toggleBulkSelectAll = () => {
+    if (allFilteredSelected) {
+      setSelectedBulkIds((prev) => prev.filter((id) => !filteredIds.includes(id)));
+    } else {
+      setSelectedBulkIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    }
+  };
+
+  const runBulkAction = async (mode: "publish" | "hide" | "restock10") => {
+    if (selectedBulkIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const res = await fetch("/api/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ids: selectedBulkIds,
+          action: mode === "restock10" ? "restock" : mode,
+          ...(mode === "restock10" ? { delta: 10 } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Bulk update failed");
+        return;
+      }
+      await refreshBootstrap();
+      setSelectedBulkIds([]);
+      showToast(`Updated ${data.updatedCount ?? selectedBulkIds.length} product(s)`);
+    } catch {
+      showToast("Network error during bulk update");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleExportProductsCsv = () => {
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const header = ["ID", "SKU", "Name", "Category", "MRP", "Price", "Stock", "Status", "PESO", "Green"];
+    const rows = filtered.map((p) =>
+      [p.id, p.sku, p.name, p.categoryName, p.mrp, p.price, p.stock, p.status, p.pesoCompliant, p.greenCracker]
+        .map(esc)
+        .join(",")
+    );
+    const csv = [header.map(esc).join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "svv-products.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <AdminShell>
       <div className="space-y-6">
@@ -357,7 +436,7 @@ export default function AdminProductsPage() {
               />
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <select
                 aria-label="Filter by category"
                 value={catFilter}
@@ -382,13 +461,72 @@ export default function AdminProductsPage() {
                 <option value="Published">Visible (Published)</option>
                 <option value="Draft">Hidden (Draft)</option>
               </select>
+
+              <button
+                type="button"
+                onClick={handleExportProductsCsv}
+                disabled={filtered.length === 0}
+                className="inline-flex items-center gap-1 rounded-xl border border-[#EEDCC9] bg-white hover:border-[#C8430A] px-3 py-2 text-xs font-bold text-[#1F1D1B] cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5 text-[#C8430A]" /> CSV
+              </button>
             </div>
           </div>
+
+          {selectedBulkIds.length > 0 && (
+            <div className="rounded-xl bg-[#FFF7EE] border border-[#EEDCC9] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-[#1F1D1B]">
+                {selectedBulkIds.length} product(s) selected
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => void runBulkAction("publish")}
+                  className="rounded-lg bg-[#DCFCE7] text-[#15803D] px-3 py-1.5 font-bold cursor-pointer disabled:opacity-50"
+                >
+                  Publish Selected
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => void runBulkAction("hide")}
+                  className="rounded-lg bg-[#FEE2E2] text-[#991B1B] px-3 py-1.5 font-bold cursor-pointer disabled:opacity-50"
+                >
+                  Hide Selected
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => void runBulkAction("restock10")}
+                  className="rounded-lg bg-white border border-[#EEDCC9] text-[#1F1D1B] px-3 py-1.5 font-bold cursor-pointer disabled:opacity-50"
+                >
+                  +10 Stock Each
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBulkIds([])}
+                  className="text-[#5C554E] hover:underline font-semibold cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-[#F3E5D5] text-[#5C554E]">
+                  <th className="py-2.5 pr-2 w-7">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all visible products"
+                      checked={allFilteredSelected}
+                      onChange={toggleBulkSelectAll}
+                      className="accent-[#C8430A]"
+                    />
+                  </th>
                   <th className="py-2.5 font-semibold">Product</th>
                   <th className="py-2.5 font-semibold">Category</th>
                   <th className="py-2.5 font-semibold">Price / Discount</th>
@@ -401,11 +539,28 @@ export default function AdminProductsPage() {
                 {filtered.map((p) => {
                   const pctOff = discountPercent(p.mrp, p.price);
                   const isHidden = p.status !== "Published";
+                  const hasKnownCat = categories.some((c) => c.slug === p.categorySlug);
+                  const isChecked = selectedBulkIds.includes(p.id);
                   return (
                     <tr
                       key={p.id}
                       className={`${editing?.id === p.id && !isNewMode ? "bg-[#FFF7EE]/70" : ""} ${isHidden ? "opacity-70" : ""}`}
                     >
+                      <td className="py-3 pr-2">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${p.name}`}
+                          checked={isChecked}
+                          onChange={(e) =>
+                            setSelectedBulkIds((prev) =>
+                              e.target.checked
+                                ? [...prev, p.id]
+                                : prev.filter((id) => id !== p.id)
+                            )
+                          }
+                          className="accent-[#C8430A]"
+                        />
+                      </td>
                       <td className="py-3 pr-2">
                         <div className="flex items-center gap-2.5">
                           <div className="h-9 w-9 rounded-lg overflow-hidden border border-[#EEDCC9] shrink-0">
@@ -425,6 +580,11 @@ export default function AdminProductsPage() {
                           onChange={(e) => void handleQuickCategoryChange(p, e.target.value)}
                           className="rounded-lg border border-[#EEDCC9] bg-[#FFF7EE] px-2 py-1 text-[11px] font-semibold text-[#1F1D1B] cursor-pointer"
                         >
+                          {!hasKnownCat && (
+                            <option value={p.categorySlug}>
+                              {p.categoryName || p.categorySlug}
+                            </option>
+                          )}
                           {categories.map((c) => (
                             <option key={c.slug} value={c.slug}>
                               {c.name}
@@ -798,7 +958,11 @@ export default function AdminProductsPage() {
                       ...editing,
                       price: nextPrice,
                       bulkTiers: (editing.bulkTiers ?? []).map((tier) =>
-                        tier.minQty === 1 ? { ...tier, unitPrice: nextPrice } : tier
+                        tier.minQty === 1
+                          ? { ...tier, unitPrice: nextPrice }
+                          : tier.unitPrice > nextPrice
+                            ? { ...tier, unitPrice: nextPrice }
+                            : tier
                       ),
                     });
                   }}
@@ -831,7 +995,11 @@ export default function AdminProductsPage() {
                       bulkTiers:
                         nextPrice > 0
                           ? (editing.bulkTiers ?? []).map((tier) =>
-                              tier.minQty === 1 ? { ...tier, unitPrice: nextPrice } : tier
+                              tier.minQty === 1
+                                ? { ...tier, unitPrice: nextPrice }
+                                : tier.unitPrice > nextPrice
+                                  ? { ...tier, unitPrice: nextPrice }
+                                  : tier
                             )
                           : editing.bulkTiers,
                     });
@@ -1019,6 +1187,43 @@ export default function AdminProductsPage() {
                 />
               </div>
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="prod-sound" className="block text-xs font-bold mb-1">
+                  Sound Profile
+                </label>
+                <input
+                  id="prod-sound"
+                  value={editing.soundProfile}
+                  onChange={(e) => setEditing({ ...editing, soundProfile: e.target.value })}
+                  placeholder="e.g., Silent Visual, Crackling, High Aerial Burst"
+                  className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="prod-art" className="block text-xs font-bold mb-1">
+                  Fallback Artwork Theme
+                </label>
+                <select
+                  id="prod-art"
+                  value={editing.artVariant}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      artVariant: e.target.value as Product["artVariant"],
+                    })
+                  }
+                  className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
+                >
+                  <option value="gold">Gold</option>
+                  <option value="crimson">Crimson</option>
+                  <option value="terracotta">Terracotta</option>
+                  <option value="amber">Amber</option>
+                  <option value="emerald">Emerald</option>
+                  <option value="indigo">Indigo</option>
+                </select>
+              </div>
+            </div>
             <div>
               <label htmlFor="prod-short" className="block text-xs font-bold mb-1">
                 Short Card Tagline
@@ -1028,6 +1233,18 @@ export default function AdminProductsPage() {
                 value={editing.shortDesc}
                 onChange={(e) => setEditing({ ...editing, shortDesc: e.target.value })}
                 placeholder="Shown on product grid cards..."
+                className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="prod-overview-title" className="block text-xs font-bold mb-1">
+                Overview Headline
+              </label>
+              <input
+                id="prod-overview-title"
+                value={editing.overviewTitle}
+                onChange={(e) => setEditing({ ...editing, overviewTitle: e.target.value })}
+                placeholder="Festive Sivakasi Selection"
                 className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
               />
             </div>
@@ -1043,6 +1260,69 @@ export default function AdminProductsPage() {
                 className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-sm"
               />
             </div>
+
+            <div className="rounded-2xl bg-[#FFF7EE] border border-[#EEDCC9] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-extrabold text-[#1F1D1B]">
+                  Specification Table Rows
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditing({
+                      ...editing,
+                      specs: [...(editing.specs ?? []), { label: "", value: "" }],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg bg-white border border-[#EEDCC9] px-2.5 py-1.5 text-[11px] font-bold text-[#C8430A] hover:border-[#C8430A] cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" /> Add Spec
+                </button>
+              </div>
+              {(editing.specs ?? []).length > 0 && (
+                <div className="space-y-2">
+                  {(editing.specs ?? []).map((sp, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <input
+                        aria-label={`Spec ${idx + 1} label`}
+                        value={sp.label}
+                        onChange={(e) => {
+                          const next = [...(editing.specs ?? [])];
+                          next[idx] = { ...sp, label: e.target.value };
+                          setEditing({ ...editing, specs: next });
+                        }}
+                        placeholder="Label (e.g., Origin)"
+                        className="col-span-5 rounded-lg border border-[#EEDCC9] bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        aria-label={`Spec ${idx + 1} value`}
+                        value={sp.value}
+                        onChange={(e) => {
+                          const next = [...(editing.specs ?? [])];
+                          next[idx] = { ...sp, value: e.target.value };
+                          setEditing({ ...editing, specs: next });
+                        }}
+                        placeholder="Value (e.g., Sivakasi, TN)"
+                        className="col-span-6 rounded-lg border border-[#EEDCC9] bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Remove spec ${idx + 1}`}
+                        onClick={() =>
+                          setEditing({
+                            ...editing,
+                            specs: (editing.specs ?? []).filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="col-span-1 text-[#8C8278] hover:text-[#991B1B] flex justify-center cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* 5. Safety & PESO Compliance */}
@@ -1050,6 +1330,26 @@ export default function AdminProductsPage() {
             <h3 className="text-sm font-extrabold text-[#1F1D1B]">
               5. Safety &amp; PESO Compliance
             </h3>
+            <div className="flex flex-wrap gap-5 text-xs font-semibold">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editing.pesoCompliant}
+                  onChange={(e) => setEditing({ ...editing, pesoCompliant: e.target.checked })}
+                  className="accent-[#15803D]"
+                />
+                <span>PESO Approved / Compliant</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editing.greenCracker}
+                  onChange={(e) => setEditing({ ...editing, greenCracker: e.target.checked })}
+                  className="accent-[#15803D]"
+                />
+                <span>CSIR-NEERI Green Cracker</span>
+              </label>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="prod-peso" className="block text-xs font-bold mb-1">
@@ -1147,10 +1447,67 @@ export default function AdminProductsPage() {
           </div>
         </form>
         )}
+
+        {/* Customer Reviews Moderation for Selected Product */}
+        {editing && !isNewMode && (
+          <div className="bg-white rounded-3xl border border-[#EEDCC9] p-6 sm:p-8 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#1F1D1B]">
+                  Customer Reviews ({editing.reviews.length})
+                </h2>
+                <p className="text-xs text-[#5C554E]">
+                  Moderate reviews for &ldquo;{editing.name}&rdquo; (Rating: {editing.rating} ★)
+                </p>
+              </div>
+            </div>
+            {editing.reviews.length === 0 ? (
+              <p className="text-xs text-[#5C554E]">No customer reviews for this product yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {editing.reviews.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="rounded-2xl border border-[#F3E5D5] bg-[#FFF7EE]/60 p-4 flex items-start justify-between gap-4"
+                  >
+                    <div className="space-y-1 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-[#1F1D1B]">{rev.author}</span>
+                        <span className="text-[#5C554E]">• {rev.city}</span>
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] px-2 py-0.5 text-[10px] font-bold">
+                          <Star className="w-3 h-3 fill-current" /> {rev.rating}
+                        </span>
+                        <span className="text-[#8C8278]">{rev.date}</span>
+                      </div>
+                      <p className="text-[#1F1D1B]">{rev.comment}</p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Delete review by ${rev.author}`}
+                      onClick={async () => {
+                        if (!window.confirm(`Remove review by ${rev.author}?`)) return;
+                        await deleteProductReview(editing.id, rev.id);
+                      }}
+                      className="text-[#8C8278] hover:text-[#991B1B] cursor-pointer shrink-0 p-1"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Quick Add Category Dialog */}
-      <Dialog.Root open={catModalOpen} onOpenChange={setCatModalOpen}>
+      <Dialog.Root
+        open={catModalOpen}
+        onOpenChange={(open) => {
+          setCatModalOpen(open);
+          if (!open) setCatError(null);
+        }}
+      >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 bg-black/50 z-50" />
           <Dialog.Content className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[92vw] max-w-md bg-white rounded-3xl border border-[#EEDCC9] shadow-2xl p-6 space-y-4">

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { cookies, headers } from "next/headers";
+import { NextResponse } from "next/server";
 import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
 import type { DbUser } from "@/lib/serializers";
 
@@ -37,11 +38,14 @@ export function getAuthSecret(): string {
   return secret || LEGACY_INSECURE_SECRET;
 }
 
+export type StaffRole = "Owner" | "Manager" | "Dispatch Desk" | "Support Staff";
+
 export interface SessionPayload {
   userId: string;
   email: string;
   name: string;
   role: "CUSTOMER" | "ADMIN";
+  staffRole?: StaffRole;
   tokenVersion?: number;
   exp: number;
 }
@@ -110,12 +114,47 @@ export async function getSessionUser(): Promise<SessionPayload | null> {
       .get();
     if (!snap.exists) return null;
     const user = snap.data() as DbUser;
+    if (user.active === false) return null;
     if (user.role !== parsed.role) return null;
     if ((user.tokenVersion ?? 0) !== (parsed.tokenVersion ?? 0)) return null;
-    return parsed;
+    return {
+      ...parsed,
+      staffRole: user.staffRole ?? parsed.staffRole,
+    };
   } catch {
     return null;
   }
+}
+
+export async function requireAdmin(
+  allowedStaffRoles?: readonly StaffRole[]
+): Promise<
+  | { ok: true; session: SessionPayload & { staffRole: StaffRole } }
+  | { ok: false; response: NextResponse }
+> {
+  const session = await getSessionUser();
+  if (!session || session.role !== "ADMIN") {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Admin authorization required" },
+        { status: 403 }
+      ),
+    };
+  }
+  const staffRole: StaffRole = session.staffRole || "Owner";
+  if (allowedStaffRoles && !allowedStaffRoles.includes(staffRole)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          error: `Permission denied (${staffRole}). Requires ${allowedStaffRoles.join(" or ")} role.`,
+        },
+        { status: 403 }
+      ),
+    };
+  }
+  return { ok: true, session: { ...session, staffRole } };
 }
 
 export async function revokeUserSessions(userId: string) {

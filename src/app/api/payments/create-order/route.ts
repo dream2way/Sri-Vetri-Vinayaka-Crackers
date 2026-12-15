@@ -89,11 +89,10 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-      if (pricing.subtotal < 500) {
+      if (pricing.subtotal < pricing.minParcelOrder) {
         return NextResponse.json(
           {
-            error:
-              "Minimum ₹500 order value is required for parcel dispatch (or select Showroom Pickup).",
+            error: `Minimum ₹${pricing.minParcelOrder} order value is required for parcel dispatch (or select Showroom Pickup).`,
           },
           { status: 400 }
         );

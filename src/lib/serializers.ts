@@ -15,6 +15,8 @@ export interface DbUser {
   city: string;
   passwordHash: string;
   role: "CUSTOMER" | "ADMIN";
+  staffRole?: "Owner" | "Manager" | "Dispatch Desk" | "Support Staff";
+  active?: boolean;
   tokenVersion?: number;
   whatsappConsent: boolean;
   offerAlerts: boolean;
@@ -104,6 +106,7 @@ export function serializeOrder(o: Partial<DbOrder> & { id: string }): OrderRecor
     paymentMethod: (o.paymentMethod || "UPI") as OrderRecord["paymentMethod"],
     paymentStatus: (o.paymentStatus || "Awaiting Gateway") as OrderRecord["paymentStatus"],
     status: (o.status || "Pending") as OrderRecord["status"],
+    cancellationReason: o.cancellationReason || undefined,
     trackingNumber: o.trackingNumber || undefined,
     deliverySlot: o.deliverySlot || undefined,
     razorpayOrderId: o.razorpayOrderId || undefined,
@@ -115,6 +118,7 @@ export function serializeOrder(o: Partial<DbOrder> & { id: string }): OrderRecor
     gst: Number(o.gst || 0),
     shipping: Number(o.shipping || 0),
     total: Number(o.total || 0),
+    createdAtMs: o.createdAtMs ? Number(o.createdAtMs) : undefined,
   };
 }
 
@@ -131,6 +135,7 @@ export function serializeEnquiry(e: Partial<DbEnquiry> & { id: string }): Enquir
     itemNames: Array.isArray(e.itemNames) ? e.itemNames : [],
     notes: String(e.notes || ""),
     staffNote: e.staffNote || undefined,
+    createdAtMs: e.createdAtMs ? Number(e.createdAtMs) : undefined,
   };
 }
 
@@ -159,6 +164,11 @@ export function serializeCoupon(c: Partial<CouponRecord> & { code: string }): Co
     minOrder: Number(c.minOrder || 0),
     status: (c.status || "Active") as CouponRecord["status"],
     uses: Number(c.uses || 0),
+    maxUses:
+      c.maxUses !== undefined && c.maxUses !== null && Number(c.maxUses) > 0
+        ? Number(c.maxUses)
+        : null,
+    expiresAt: c.expiresAt ? String(c.expiresAt) : null,
     applicableProductIds: Array.isArray(c.applicableProductIds)
       ? c.applicableProductIds.map(String)
       : [],

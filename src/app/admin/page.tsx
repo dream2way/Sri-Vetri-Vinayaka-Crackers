@@ -39,20 +39,14 @@ export default function AdminDashboardPage() {
     adminActivity,
   } = useStore();
   const [range, setRange] = useState("Recent Activity");
-  const [sevenDaysAgoTs] = useState(() =>
-    Date.parse(new Date(Date.now() - 7 * 86400_000).toDateString())
-  );
+  const [showAllActivity, setShowAllActivity] = useState(false);
 
   const activeOrders = useMemo(
     () =>
       orders.filter(
         (o) =>
           o.status !== "Cancelled" &&
-          !(
-            o.status === "Pending" &&
-            o.paymentStatus !== "COD Pending" &&
-            o.paymentStatus !== "Paid"
-          )
+          (o.paymentStatus === "COD Pending" || o.paymentStatus === "Paid")
       ),
     [orders]
   );
@@ -82,29 +76,82 @@ export default function AdminDashboardPage() {
   }, [activeOrders]);
 
   const chartData = useMemo(() => {
-    const byDate = new Map<string, { week: string; orders: number; enquiries: number; ts: number }>();
-    const parseDateTs = (d: string) => {
-      const parsed = Date.parse(d);
-      return Number.isNaN(parsed) ? 0 : parsed;
+    const toDayKey = (ts: number) =>
+      new Date(ts).toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+
+    const parseLocalDayTs = (dateStr: string, createdAtMs?: number): number => {
+      if (createdAtMs && Number.isFinite(createdAtMs)) {
+        const d = new Date(createdAtMs);
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      }
+      const parsed = Date.parse(dateStr);
+      if (Number.isNaN(parsed)) return 0;
+      const d = new Date(parsed);
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     };
+
+    if (range === "Last 7 Days") {
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const days: { week: string; orders: number; enquiries: number; ts: number }[] = [];
+      const dayMap = new Map<string, { week: string; orders: number; enquiries: number; ts: number }>();
+
+      for (let i = 6; i >= 0; i--) {
+        const ts = todayStart - i * 86400_000;
+        const label = new Date(ts).toLocaleDateString("en-GB", {
+          day: "2-digit",
+          month: "short",
+        });
+        const fullKey = toDayKey(ts);
+        const row = { week: label, orders: 0, enquiries: 0, ts };
+        days.push(row);
+        dayMap.set(fullKey, row);
+      }
+
+      for (const o of activeOrders) {
+        const ts = parseLocalDayTs(o.date, o.createdAtMs);
+        const row = dayMap.get(ts ? toDayKey(ts) : o.date);
+        if (row) row.orders += 1;
+      }
+      for (const e of enquiries) {
+        const ts = parseLocalDayTs(e.date, e.createdAtMs);
+        const row = dayMap.get(ts ? toDayKey(ts) : e.date);
+        if (row) row.enquiries += 1;
+      }
+      return days;
+    }
+
+    const byDate = new Map<string, { week: string; orders: number; enquiries: number; ts: number }>();
     for (const o of activeOrders) {
       const key = o.date || "Recent";
-      const cur = byDate.get(key) ?? { week: key, orders: 0, enquiries: 0, ts: parseDateTs(key) };
+      const cur = byDate.get(key) ?? {
+        week: key,
+        orders: 0,
+        enquiries: 0,
+        ts: parseLocalDayTs(key, o.createdAtMs),
+      };
       cur.orders += 1;
       byDate.set(key, cur);
     }
     for (const e of enquiries) {
       const key = e.date || "Recent";
-      const cur = byDate.get(key) ?? { week: key, orders: 0, enquiries: 0, ts: parseDateTs(key) };
+      const cur = byDate.get(key) ?? {
+        week: key,
+        orders: 0,
+        enquiries: 0,
+        ts: parseLocalDayTs(key, e.createdAtMs),
+      };
       cur.enquiries += 1;
       byDate.set(key, cur);
     }
-    const cutoff = range === "Last 7 Days" ? sevenDaysAgoTs : 0;
-    const sorted = Array.from(byDate.values()).sort((a, b) => a.ts - b.ts);
-    const windowed =
-      cutoff > 0 ? sorted.filter((entry) => entry.ts >= cutoff) : sorted;
-    return windowed.slice(range === "Last 7 Days" ? -7 : -12);
-  }, [activeOrders, enquiries, range, sevenDaysAgoTs]);
+    return Array.from(byDate.values())
+      .sort((a, b) => a.ts - b.ts)
+      .slice(-12);
+  }, [activeOrders, enquiries, range]);
 
   const kpis = [
     {
@@ -221,7 +268,7 @@ export default function AdminDashboardPage() {
                   Orders &amp; Enquiries Trend ({range})
                 </h2>
                 <p className="text-xs text-[#5C554E]">
-                  Completed orders vs submitted bulk enquiries
+                  Active orders vs submitted bulk enquiries
                 </p>
               </div>
               <div className="flex items-center gap-4 text-xs font-semibold">
@@ -314,36 +361,72 @@ export default function AdminDashboardPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F3E5D5]">
-                  {orders.slice(0, 5).map((o) => (
-                    <tr key={o.id}>
-                      <td className="py-3 font-bold text-[#1F1D1B]">{o.id}</td>
-                      <td className="py-3">{o.customerName}</td>
-                      <td className="py-3 text-[#5C554E]">{o.city}</td>
-                      <td className="py-3 font-bold">{formatINR(o.total)}</td>
-                      <td className="py-3">
-                        <span className="rounded-full bg-[#FEF3C7] text-[#92400E] px-2.5 py-0.5 font-bold">
-                          {o.status}
-                        </span>
+                  {activeOrders.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-[#5C554E]">
+                        No active orders yet.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    activeOrders.slice(0, 5).map((o) => (
+                      <tr key={o.id}>
+                        <td className="py-3 font-bold text-[#1F1D1B]">
+                          <Link
+                            href={`/admin/orders?id=${encodeURIComponent(o.id)}`}
+                            className="hover:text-[#C8430A] hover:underline"
+                          >
+                            {o.id}
+                          </Link>
+                        </td>
+                        <td className="py-3">{o.customerName}</td>
+                        <td className="py-3 text-[#5C554E]">{o.city}</td>
+                        <td className="py-3 font-bold">{formatINR(o.total)}</td>
+                        <td className="py-3">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 font-bold ${
+                              o.status === "Delivered" || o.status === "Confirmed"
+                                ? "bg-[#DCFCE7] text-[#15803D]"
+                                : o.status === "Packed" || o.status === "Dispatched"
+                                  ? "bg-[#DBEAFE] text-[#1D4ED8]"
+                                  : o.status === "Cancelled"
+                                    ? "bg-[#FEE2E2] text-[#991B1B]"
+                                    : "bg-[#FEF3C7] text-[#92400E]"
+                            }`}
+                          >
+                            {o.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
           </div>
 
           <div className="lg:col-span-5 bg-white rounded-2xl border border-[#EEDCC9] p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="font-extrabold text-base text-[#1F1D1B]">Recent Admin Activity</h2>
-              <Link href="/admin/enquiries" className="text-xs font-bold text-[#C8430A] hover:underline">
-                Enquiry Queue
-              </Link>
+              <div className="flex items-center gap-3">
+                {adminActivity.length > 5 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllActivity((v) => !v)}
+                    className="text-xs font-bold text-[#5C554E] hover:text-[#1F1D1B] cursor-pointer"
+                  >
+                    {showAllActivity ? "Show Less" : `View All (${adminActivity.length})`}
+                  </button>
+                )}
+                <Link href="/admin/enquiries" className="text-xs font-bold text-[#C8430A] hover:underline">
+                  Enquiry Queue
+                </Link>
+              </div>
             </div>
             {adminActivity.length === 0 ? (
               <p className="text-xs text-[#5C554E]">No recent activity recorded yet.</p>
             ) : (
-              <ul className="space-y-4 text-xs">
-                {adminActivity.slice(0, 5).map((act) => (
+              <ul className="space-y-4 text-xs max-h-80 overflow-y-auto pr-1">
+                {(showAllActivity ? adminActivity : adminActivity.slice(0, 5)).map((act) => (
                   <li key={act.id} className="flex items-start gap-2.5">
                     <span className={`h-2.5 w-2.5 rounded-full ${act.dotColor} mt-1 shrink-0`} />
                     <div>

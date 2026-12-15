@@ -4,7 +4,8 @@ export type CategorySlug =
   | "ground-chakkars"
   | "fountains"
   | "assorted"
-  | "gift-boxes";
+  | "gift-boxes"
+  | (string & {});
 
 export interface Category {
   slug: CategorySlug;
@@ -84,8 +85,9 @@ export interface OrderRecord {
   address: string;
   pincode: string;
   paymentMethod: "UPI" | "Card" | "Net Banking" | "Cash on Delivery";
-  paymentStatus: "Paid" | "COD Pending" | "Awaiting Gateway" | "Failed";
+  paymentStatus: "Paid" | "COD Pending" | "Awaiting Gateway" | "Failed" | "Refunded";
   status: "Pending" | "Confirmed" | "Packed" | "Dispatched" | "Delivered" | "Cancelled";
+  cancellationReason?: string;
   trackingNumber?: string;
   deliverySlot?: string;
   razorpayOrderId?: string;
@@ -103,6 +105,7 @@ export interface OrderRecord {
   gst: number;
   shipping: number;
   total: number;
+  createdAtMs?: number;
 }
 
 export interface EnquiryRecord {
@@ -117,6 +120,7 @@ export interface EnquiryRecord {
   itemNames: string[];
   notes: string;
   staffNote?: string;
+  createdAtMs?: number;
 }
 
 export interface CustomerRecord {
@@ -130,6 +134,7 @@ export interface CustomerRecord {
   totalSpent: number;
   joinedDate: string;
   whatsappConsent: boolean;
+  active?: boolean;
 }
 
 export interface CouponRecord {
@@ -140,6 +145,8 @@ export interface CouponRecord {
   minOrder: number;
   status: "Active" | "Scheduled" | "Expired";
   uses: number;
+  maxUses?: number | null;
+  expiresAt?: string | null;
   applicableProductIds?: string[];
   applicableCategorySlugs?: string[];
 }
@@ -161,6 +168,11 @@ export const SHOWROOM = {
   specialOfferImageUrl: "",
   specialOfferCtaText: "Shop Offer Now",
   specialOfferCtaLink: "/shop",
+  minParcelOrder: 500,
+  freeShippingThreshold: 2000,
+  gstRatePercent: 18,
+  tnShippingFee: 120,
+  southIndiaShippingFee: 180,
 };
 
 export const CATEGORIES: Category[] = [

@@ -6,7 +6,12 @@ import {
   computeCouponDiscount,
   isValidDocId,
 } from "@/lib/utils";
-import type { CouponRecord, OrderRecord, Product } from "@/data/store";
+import {
+  SHOWROOM,
+  type CouponRecord,
+  type OrderRecord,
+  type Product,
+} from "@/data/store";
 import type { DbOrder, DbProduct } from "@/lib/serializers";
 
 export const ALLOWED_ORDER_STATUSES: ReadonlySet<OrderRecord["status"]> = new Set([
@@ -17,6 +22,9 @@ export const ALLOWED_ORDER_STATUSES: ReadonlySet<OrderRecord["status"]> = new Se
   "Delivered",
   "Cancelled",
 ]);
+
+export const ALLOWED_PAYMENT_STATUSES: ReadonlySet<OrderRecord["paymentStatus"]> =
+  new Set(["Paid", "COD Pending", "Awaiting Gateway", "Failed", "Refunded"]);
 
 export interface LineInput {
   productId?: string;
@@ -152,11 +160,44 @@ export async function priceOrderItemsFromDb(
     validCouponCode = coupon.code;
   }
 
+  const settingsSnap = await db.collection(COLLECTIONS.settings).doc("main").get();
+  const settingsData = settingsSnap.exists
+    ? { ...SHOWROOM, ...settingsSnap.data() }
+    : { ...SHOWROOM };
+  const gstRate =
+    Number.isFinite(Number(settingsData.gstRatePercent)) &&
+    Number(settingsData.gstRatePercent) >= 0
+      ? Number(settingsData.gstRatePercent) / 100
+      : 0.18;
+  const freeThreshold =
+    Number.isFinite(Number(settingsData.freeShippingThreshold)) &&
+    Number(settingsData.freeShippingThreshold) >= 0
+      ? Number(settingsData.freeShippingThreshold)
+      : 2000;
+  const minParcelOrder =
+    Number.isFinite(Number(settingsData.minParcelOrder)) &&
+    Number(settingsData.minParcelOrder) >= 0
+      ? Number(settingsData.minParcelOrder)
+      : 500;
+  const tnShippingFee =
+    Number.isFinite(Number(settingsData.tnShippingFee)) &&
+    Number(settingsData.tnShippingFee) >= 0
+      ? Number(settingsData.tnShippingFee)
+      : 120;
+  const southIndiaShippingFee =
+    Number.isFinite(Number(settingsData.southIndiaShippingFee)) &&
+    Number(settingsData.southIndiaShippingFee) >= 0
+      ? Number(settingsData.southIndiaShippingFee)
+      : 180;
+
   const taxable = Math.max(0, subtotal - discount);
-  const gst = Math.round(taxable * 0.18);
+  const gst = Math.round(taxable * gstRate);
   const isPickup = options?.deliveryMode === "pickup";
-  const pinInfo = checkPincodeServiceability(String(options?.pincode || "625001"));
-  const shipping = isPickup || subtotal >= 2000 ? 0 : pinInfo.baseShipping;
+  const pinInfo = checkPincodeServiceability(String(options?.pincode || "625001"), {
+    tnShippingFee,
+    southIndiaShippingFee,
+  });
+  const shipping = isPickup || subtotal >= freeThreshold ? 0 : pinInfo.baseShipping;
   const total = taxable + gst + shipping;
 
   return {
@@ -167,6 +208,7 @@ export async function priceOrderItemsFromDb(
     shipping,
     total,
     validCouponCode,
+    minParcelOrder,
   };
 }
 
@@ -359,7 +401,9 @@ export async function confirmOrderAndDeductStock(params: {
 export async function updateOrderStatusWithInventory(params: {
   orderId: string;
   status: OrderRecord["status"];
+  paymentStatus?: OrderRecord["paymentStatus"];
   trackingNumber?: string;
+  cancellationReason?: string;
   activityBy: string;
 }): Promise<DbOrder | null> {
   const db = getDb();
@@ -372,6 +416,26 @@ export async function updateOrderStatusWithInventory(params: {
     const existing = orderSnap.data() as DbOrder & {
       items: (DbOrder["items"][number] & { productId?: string })[];
     };
+
+    const nextPaymentStatus = params.paymentStatus ?? existing.paymentStatus;
+    if (
+      params.status !== "Pending" &&
+      params.status !== "Cancelled" &&
+      nextPaymentStatus !== "Paid" &&
+      nextPaymentStatus !== "COD Pending"
+    ) {
+      throw new Error(
+        "Cannot confirm or fulfill an unpaid or refunded order. Verify or mark payment as Paid first."
+      );
+    }
+    if (nextPaymentStatus === "Refunded" && params.status !== "Cancelled") {
+      throw new Error("Refunded payment status requires order status to be Cancelled.");
+    }
+    if (nextPaymentStatus === "Paid" && params.status === "Pending") {
+      throw new Error(
+        "Paid orders cannot be reverted to Pending. Cancel the order if you need to restore stock."
+      );
+    }
 
     const wasStockDeducted = hasOrderStockDeducted(existing);
     const shouldHoldStock =
@@ -455,16 +519,26 @@ export async function updateOrderStatusWithInventory(params: {
       status: params.status,
       stockDeducted: shouldHoldStock,
     };
+    if (params.paymentStatus !== undefined) {
+      patch.paymentStatus = params.paymentStatus;
+    }
     if (params.trackingNumber !== undefined) {
       patch.trackingNumber = params.trackingNumber;
+    }
+    if (params.cancellationReason !== undefined) {
+      patch.cancellationReason = params.cancellationReason;
     }
     tx.update(orderRef, patch);
 
     const willCancel = params.status === "Cancelled";
+    const paySuffix =
+      params.paymentStatus && params.paymentStatus !== existing.paymentStatus
+        ? ` (${params.paymentStatus})`
+        : "";
     const actRef = db.collection(COLLECTIONS.adminActivity).doc();
     tx.set(actRef, {
       id: actRef.id,
-      title: `Updated Order ${params.orderId} to ${params.status}`,
+      title: `Updated Order ${params.orderId} to ${params.status}${paySuffix}`,
       by: params.activityBy,
       time: "Just now",
       dotColor: willCancel ? "bg-[#991B1B]" : "bg-[#C8430A]",
@@ -474,7 +548,12 @@ export async function updateOrderStatusWithInventory(params: {
     return {
       ...existing,
       status: params.status,
+      paymentStatus: nextPaymentStatus,
       stockDeducted: shouldHoldStock,
+      cancellationReason:
+        params.cancellationReason !== undefined
+          ? params.cancellationReason
+          : existing.cancellationReason,
       trackingNumber:
         params.trackingNumber !== undefined
           ? params.trackingNumber

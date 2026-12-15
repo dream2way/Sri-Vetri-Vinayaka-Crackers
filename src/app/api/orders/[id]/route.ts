@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
+import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
-import { getSessionUser, canAccessOrder } from "@/lib/auth";
+import { canAccessOrder, requireAdmin } from "@/lib/auth";
 import { serializeOrder, type DbOrder } from "@/lib/serializers";
 import {
   ALLOWED_ORDER_STATUSES,
+  ALLOWED_PAYMENT_STATUSES,
   updateOrderStatusWithInventory,
 } from "@/lib/order-service";
 import { isValidDocId } from "@/lib/utils";
@@ -47,13 +48,10 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getSessionUser();
-    if (!session || session.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: "Admin authorization required" },
-        { status: 403 }
-      );
-    }
+    await ensureDatabaseSeeded();
+    const auth = await requireAdmin(["Owner", "Manager", "Dispatch Desk"]);
+    if (!auth.ok) return auth.response;
+    const { session } = auth;
 
     const { id } = await params;
     if (!isValidDocId(id)) {
@@ -70,15 +68,33 @@ export async function PATCH(
         { status: 400 }
       );
     }
+    let nextPaymentStatus: OrderRecord["paymentStatus"] | undefined;
+    if (body.paymentStatus !== undefined) {
+      const candidate = String(body.paymentStatus) as OrderRecord["paymentStatus"];
+      if (!ALLOWED_PAYMENT_STATUSES.has(candidate)) {
+        return NextResponse.json(
+          { error: "Invalid payment status value" },
+          { status: 400 }
+        );
+      }
+      nextPaymentStatus = candidate;
+    }
 
     const updated = await updateOrderStatusWithInventory({
       orderId: id,
       status: nextStatus,
+      paymentStatus: nextPaymentStatus,
       trackingNumber:
         body.trackingNumber !== undefined
           ? body.trackingNumber === null
             ? ""
             : String(body.trackingNumber)
+          : undefined,
+      cancellationReason:
+        body.cancellationReason !== undefined
+          ? body.cancellationReason === null
+            ? ""
+            : String(body.cancellationReason).trim()
           : undefined,
       activityBy: session.name,
     });
@@ -92,5 +108,64 @@ export async function PATCH(
     const message =
       err instanceof Error ? err.message : "Failed to update order";
     return NextResponse.json({ error: message }, { status: 400 });
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    await ensureDatabaseSeeded();
+    const auth = await requireAdmin(["Owner", "Manager"]);
+    if (!auth.ok) return auth.response;
+    const { session } = auth;
+
+    const { id } = await params;
+    if (!isValidDocId(id)) {
+      return NextResponse.json({ error: "Invalid order ID" }, { status: 400 });
+    }
+
+    const db = getDb();
+    const ref = db.collection(COLLECTIONS.orders).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+
+    const existing = snap.data() as DbOrder;
+    const isAbandonedUnpaid =
+      existing.status === "Pending" &&
+      existing.paymentStatus !== "Paid" &&
+      existing.paymentStatus !== "COD Pending";
+    const isCancelledUnpaid =
+      existing.status === "Cancelled" &&
+      existing.paymentStatus !== "Paid" &&
+      existing.paymentStatus !== "Refunded";
+
+    if (!isAbandonedUnpaid && !isCancelledUnpaid) {
+      return NextResponse.json(
+        {
+          error:
+            "Only unpaid abandoned Pending orders or unpaid Cancelled orders can be deleted. Cancel active orders instead.",
+        },
+        { status: 409 }
+      );
+    }
+
+    await ref.delete();
+    await logAdminActivity({
+      title: `Deleted unpaid ${existing.status.toLowerCase()} order ${id}`,
+      by: session.name,
+      dotColor: "bg-[#991B1B]",
+    });
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Delete order error:", err);
+    return NextResponse.json(
+      { error: "Failed to delete order" },
+      { status: 500 }
+    );
   }
 }

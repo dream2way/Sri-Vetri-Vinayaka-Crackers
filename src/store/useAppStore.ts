@@ -15,6 +15,7 @@ import {
   type CustomerRecord,
   type CouponRecord,
 } from "@/data/store";
+import { isCouponRedeemableNow } from "@/lib/utils";
 
 export interface SavedEnquiryList {
   id: string;
@@ -68,6 +69,11 @@ export interface ShowroomConfig {
   specialOfferImageUrl: string;
   specialOfferCtaText: string;
   specialOfferCtaLink: string;
+  minParcelOrder: number;
+  freeShippingThreshold: number;
+  gstRatePercent: number;
+  tnShippingFee: number;
+  southIndiaShippingFee: number;
 }
 
 export interface BootstrapPayload {
@@ -76,6 +82,7 @@ export interface BootstrapPayload {
     email: string;
     name: string;
     role: "CUSTOMER" | "ADMIN";
+    staffRole?: "Owner" | "Manager" | "Dispatch Desk" | "Support Staff";
   } | null;
   showroom?: ShowroomConfig & { whatsappClicks?: number };
   categories?: Category[];
@@ -119,6 +126,7 @@ export interface AppStoreState {
 
   adminLoggedIn: boolean;
   adminEmail: string;
+  adminRole: string;
 
   cartOpen: boolean;
   searchOpen: boolean;
@@ -159,12 +167,16 @@ export interface AppStoreState {
   updateOrderStatus: (
     id: string,
     status: OrderRecord["status"],
-    tracking?: string
+    tracking?: string,
+    paymentStatus?: OrderRecord["paymentStatus"],
+    cancellationReason?: string
   ) => Promise<MutationResult>;
+  deleteOrder: (id: string) => Promise<MutationResult>;
   addProductReview: (
     productId: string,
     review: Omit<ProductReview, "id" | "date">
   ) => Promise<MutationResult>;
+  deleteProductReview: (productId: string, reviewId: string) => Promise<MutationResult>;
 
   addEnquiry: (enquiry: EnquiryRecord) => Promise<MutationResult>;
   updateEnquiryStatus: (
@@ -172,6 +184,7 @@ export interface AppStoreState {
     status: EnquiryRecord["status"],
     staffNote?: string
   ) => Promise<MutationResult>;
+  deleteEnquiry: (id: string) => Promise<MutationResult>;
 
   saveProduct: (product: Product) => Promise<MutationResult>;
   deleteProduct: (id: string) => Promise<MutationResult>;
@@ -180,6 +193,7 @@ export interface AppStoreState {
   ) => Promise<MutationResult>;
   deleteCategory: (slug: string) => Promise<MutationResult>;
   addCoupon: (coupon: CouponRecord) => Promise<MutationResult>;
+  updateCoupon: (coupon: CouponRecord) => Promise<MutationResult>;
   toggleCouponStatus: (code: string) => Promise<MutationResult>;
   deleteCoupon: (code: string) => Promise<MutationResult>;
   updateShowroom: (patch: Partial<ShowroomConfig>) => Promise<MutationResult>;
@@ -244,6 +258,7 @@ export const useAppStore = create<AppStoreState>()(
 
       adminLoggedIn: false,
       adminEmail: "",
+      adminRole: "",
 
       cartOpen: false,
       searchOpen: false,
@@ -331,12 +346,18 @@ export const useAppStore = create<AppStoreState>()(
                   specialOfferCtaText:
                     data.showroom.specialOfferCtaText ?? "Shop Offer Now",
                   specialOfferCtaLink: data.showroom.specialOfferCtaLink ?? "/shop",
+                  minParcelOrder: Number(data.showroom.minParcelOrder ?? 500),
+                  freeShippingThreshold: Number(data.showroom.freeShippingThreshold ?? 2000),
+                  gstRatePercent: Number(data.showroom.gstRatePercent ?? 18),
+                  tnShippingFee: Number(data.showroom.tnShippingFee ?? 120),
+                  southIndiaShippingFee: Number(data.showroom.southIndiaShippingFee ?? 180),
                 }
               : s.showroom,
             whatsappClicks: data.showroom?.whatsappClicks ?? s.whatsappClicks,
             customerLoggedIn: data.session?.role === "CUSTOMER",
             adminLoggedIn: data.session?.role === "ADMIN",
             adminEmail: data.session?.role === "ADMIN" ? data.session.email : "",
+            adminRole: data.session?.role === "ADMIN" ? (data.session.staffRole || "Owner") : "",
             customerProfile:
               data.session?.role === "CUSTOMER" && data.customerProfile
                 ? data.customerProfile
@@ -529,11 +550,11 @@ export const useAppStore = create<AppStoreState>()(
 
       applyCoupon: (code, subtotal, cartEntries) => {
         const normalized = code.trim().toUpperCase();
-        const found = get().coupons.find((c) => c.code === normalized && c.status === "Active");
-        if (!found) {
+        const found = get().coupons.find((c) => c.code === normalized);
+        if (!found || !isCouponRedeemableNow(found)) {
           return {
             ok: false,
-            message: "Invalid or inactive coupon code. Try DIWALI10 or FESTIVE500.",
+            message: "Invalid, expired, or fully redeemed coupon code.",
           };
         }
         const scopedProducts = found.applicableProductIds ?? [];
@@ -593,11 +614,16 @@ export const useAppStore = create<AppStoreState>()(
         }));
       },
 
-      updateOrderStatus: async (id, status, tracking) => {
+      updateOrderStatus: async (id, status, tracking, paymentStatus, cancellationReason) => {
         const res = await apiJson<{ order: OrderRecord }>(
           `/api/orders/${encodeURIComponent(id)}`,
           "PATCH",
-          { status, trackingNumber: tracking }
+          {
+            status,
+            trackingNumber: tracking,
+            ...(paymentStatus ? { paymentStatus } : {}),
+            ...(cancellationReason !== undefined ? { cancellationReason } : {}),
+          }
         );
         if (!res.ok || !res.data?.order) {
           get().showToast(res.error || "Failed to update order");
@@ -608,6 +634,20 @@ export const useAppStore = create<AppStoreState>()(
         }));
         void get().refreshBootstrap();
         get().showToast(`Order ${id} updated to ${status}`);
+        return { ok: true };
+      },
+
+      deleteOrder: async (id) => {
+        const res = await apiJson(`/api/orders/${encodeURIComponent(id)}`, "DELETE");
+        if (!res.ok) {
+          get().showToast(res.error || "Failed to delete order");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({
+          orders: s.orders.filter((o) => o.id !== id),
+        }));
+        void get().refreshBootstrap();
+        get().showToast(`Deleted order ${id}`);
         return { ok: true };
       },
 
@@ -634,6 +674,31 @@ export const useAppStore = create<AppStoreState>()(
           }),
         }));
         get().showToast("Thank you! Your product review has been posted.");
+        return { ok: true };
+      },
+
+      deleteProductReview: async (productId, reviewId) => {
+        const res = await apiJson<{ rating: number; reviewCount: number }>(
+          `/api/reviews?productId=${encodeURIComponent(productId)}&reviewId=${encodeURIComponent(reviewId)}`,
+          "DELETE"
+        );
+        if (!res.ok) {
+          get().showToast(res.error || "Failed to remove review");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({
+          products: s.products.map((p) => {
+            if (p.id !== productId) return p;
+            return {
+              ...p,
+              reviews: p.reviews.filter((r) => r.id !== reviewId),
+              rating: res.data?.rating ?? p.rating,
+              reviewCount: res.data?.reviewCount ?? Math.max(0, p.reviewCount - 1),
+            };
+          }),
+        }));
+        void get().refreshBootstrap();
+        get().showToast("Product review removed");
         return { ok: true };
       },
 
@@ -669,6 +734,20 @@ export const useAppStore = create<AppStoreState>()(
         return { ok: true };
       },
 
+      deleteEnquiry: async (id) => {
+        const res = await apiJson(`/api/enquiries/${encodeURIComponent(id)}`, "DELETE");
+        if (!res.ok) {
+          get().showToast(res.error || "Failed to delete enquiry");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({
+          enquiries: s.enquiries.filter((e) => e.id !== id),
+        }));
+        void get().refreshBootstrap();
+        get().showToast(`Deleted enquiry ${id}`);
+        return { ok: true };
+      },
+
       saveProduct: async (product) => {
         const res = await apiJson<{ product: Product }>("/api/products", "POST", product);
         if (!res.ok || !res.data?.product) {
@@ -684,6 +763,7 @@ export const useAppStore = create<AppStoreState>()(
               : [...s.products, saved],
           };
         });
+        void get().refreshBootstrap();
         get().showToast(`Saved "${saved.name}"`);
         return { ok: true };
       },
@@ -750,7 +830,27 @@ export const useAppStore = create<AppStoreState>()(
           return { ok: false, error: res.error };
         }
         set((s) => ({ coupons: [res.data!.coupon, ...s.coupons] }));
+        void get().refreshBootstrap();
         get().showToast(`Coupon ${res.data.coupon.code} created`);
+        return { ok: true };
+      },
+
+      updateCoupon: async (coupon) => {
+        const res = await apiJson<{ coupon: CouponRecord }>("/api/coupons", "PUT", coupon);
+        if (!res.ok || !res.data?.coupon) {
+          get().showToast(res.error || "Failed to update coupon");
+          return { ok: false, error: res.error };
+        }
+        const updated = res.data.coupon;
+        set((s) => ({
+          coupons: s.coupons.map((c) => (c.code === updated.code ? updated : c)),
+          appliedCoupon:
+            updated.status !== "Active" && s.appliedCoupon === updated.code
+              ? null
+              : s.appliedCoupon,
+        }));
+        void get().refreshBootstrap();
+        get().showToast(`Updated coupon ${updated.code}`);
         return { ok: true };
       },
 
@@ -767,6 +867,7 @@ export const useAppStore = create<AppStoreState>()(
               ? null
               : s.appliedCoupon,
         }));
+        void get().refreshBootstrap();
         get().showToast(`Coupon ${code} is now ${res.data.coupon.status}`);
         return { ok: true };
       },
@@ -781,6 +882,7 @@ export const useAppStore = create<AppStoreState>()(
           coupons: s.coupons.filter((c) => c.code !== code),
           appliedCoupon: s.appliedCoupon === code ? null : s.appliedCoupon,
         }));
+        void get().refreshBootstrap();
         get().showToast(`Deleted coupon ${code}`);
         return { ok: true };
       },
@@ -810,8 +912,14 @@ export const useAppStore = create<AppStoreState>()(
             specialOfferImageUrl: sw.specialOfferImageUrl || "",
             specialOfferCtaText: sw.specialOfferCtaText || "Shop Offer Now",
             specialOfferCtaLink: sw.specialOfferCtaLink || "/shop",
+            minParcelOrder: Number(sw.minParcelOrder ?? 500),
+            freeShippingThreshold: Number(sw.freeShippingThreshold ?? 2000),
+            gstRatePercent: Number(sw.gstRatePercent ?? 18),
+            tnShippingFee: Number(sw.tnShippingFee ?? 120),
+            southIndiaShippingFee: Number(sw.southIndiaShippingFee ?? 180),
           },
         });
+        void get().refreshBootstrap();
         get().showToast("Showroom settings saved");
         return { ok: true };
       },
@@ -904,12 +1012,15 @@ export const useAppStore = create<AppStoreState>()(
         set((s) => ({
           adminLoggedIn: false,
           adminEmail: "",
+          adminRole: "",
           products: s.products.filter((p) => p.status === "Published"),
+          coupons: s.coupons.filter((c) => c.status === "Active"),
           orders: [],
           enquiries: [],
           customers: [],
           adminActivity: [],
         }));
+        get().showToast("Signed out of Admin Console");
       },
     }),
     {

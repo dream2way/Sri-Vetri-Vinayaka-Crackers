@@ -19,14 +19,20 @@ export function CartDrawer() {
     coupons,
     pincode,
     convertCartToEnquiry,
+    showroom,
   } = useStore();
 
   const activeCoupon = coupons.find((c) => c.code === appliedCoupon);
-  const pinInfo = checkPincodeServiceability(pincode);
+  const pinInfo = checkPincodeServiceability(pincode, {
+    tnShippingFee: showroom.tnShippingFee,
+    southIndiaShippingFee: showroom.southIndiaShippingFee,
+  });
   const totals = calculateCartTotals(cart, activeCoupon, {
     baseShipping: pinInfo.baseShipping,
+    freeShippingThreshold: showroom.freeShippingThreshold,
+    gstRatePercent: showroom.gstRatePercent,
   });
-  const minOrderMet = totals.subtotal >= 500;
+  const minOrderMet = totals.subtotal >= (showroom.minParcelOrder ?? 500);
 
   return (
     <Dialog.Root open={cartOpen} onOpenChange={setCartOpen}>
@@ -142,12 +148,13 @@ export function CartDrawer() {
             <div className="bg-white border-t border-[#EEDCC9] p-5 space-y-3">
               {!minOrderMet && (
                 <div className="rounded-xl bg-[#FEF3C7] text-[#92400E] px-3 py-2 text-xs font-medium">
-                  Add {formatINR(500 - totals.subtotal)} more for parcel dispatch (or select Showroom Pickup).
+                  Add {formatINR((showroom.minParcelOrder ?? 500) - totals.subtotal)} more for parcel dispatch (or select Showroom Pickup).
                 </div>
               )}
-              {totals.subtotal < 2000 && (
+              {(showroom.freeShippingThreshold ?? 2000) > 0 &&
+                totals.subtotal < (showroom.freeShippingThreshold ?? 2000) && (
                 <p className="text-[11px] text-[#5C554E]">
-                  Add {formatINR(2000 - totals.subtotal)} more for{" "}
+                  Add {formatINR((showroom.freeShippingThreshold ?? 2000) - totals.subtotal)} more for{" "}
                   <span className="font-semibold text-[#15803D]">FREE parcel shipping</span>.
                 </p>
               )}

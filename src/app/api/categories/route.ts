@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
-import { getSessionUser } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
 import { serializeCategory } from "@/lib/serializers";
 import { isValidDocId, slugify, sortCategories } from "@/lib/utils";
 import type { Category } from "@/data/store";
@@ -29,13 +29,9 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     await ensureDatabaseSeeded();
-    const session = await getSessionUser();
-    if (!session || session.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: "Admin authorization required" },
-        { status: 403 }
-      );
-    }
+    const auth = await requireAdmin(["Owner", "Manager"]);
+    if (!auth.ok) return auth.response;
+    const { session } = auth;
 
     const db = getDb();
     const body = await request.json().catch(() => null);
@@ -52,37 +48,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const productCount =
-      body.productCount === undefined ? 0 : Number(body.productCount);
     const startingPrice =
       body.startingPrice === undefined ? 99 : Number(body.startingPrice);
-    if (
-      !Number.isFinite(productCount) ||
-      productCount < 0 ||
-      !Number.isFinite(startingPrice) ||
-      startingPrice <= 0
-    ) {
+    if (!Number.isFinite(startingPrice) || startingPrice <= 0) {
       return NextResponse.json(
-        { error: "Starting price must be > 0 and product count >= 0" },
+        { error: "Starting price must be > 0" },
         { status: 400 }
       );
     }
-
-    const data: Category = {
-      slug: slug as Category["slug"],
-      name,
-      shortName: String(body.shortName || name).trim(),
-      ctaLabel: String(body.ctaLabel || `Explore ${name}`).trim(),
-      description: String(
-        body.description || `${name} fireworks collection`
-      ).trim(),
-      productCount: Math.floor(productCount),
-      startingPrice,
-      accentBg: String(body.accentBg || "bg-[#FEF3C7]"),
-      accentBadge: String(
-        body.accentBadge || "bg-[#FEF3C7] text-[#92400E]"
-      ),
-    };
 
     const ref = db.collection(COLLECTIONS.categories).doc(slug);
     const existing = await ref.get();
@@ -92,20 +65,45 @@ export async function POST(request: Request) {
         { status: 409 }
       );
     }
+
+    const attached = existing.exists
+      ? await db
+          .collection(COLLECTIONS.products)
+          .where("categorySlug", "==", slug)
+          .get()
+      : null;
+    const publishedCount = attached
+      ? attached.docs.filter((d) => d.data().status !== "Draft").length
+      : 0;
+
+    const data: Category = {
+      slug: slug as Category["slug"],
+      name,
+      shortName: String(body.shortName || name).trim(),
+      ctaLabel: String(body.ctaLabel || `Explore ${name}`).trim(),
+      description: String(
+        body.description || `${name} fireworks collection`
+      ).trim(),
+      productCount: publishedCount,
+      startingPrice,
+      accentBg: String(body.accentBg || "bg-[#FEF3C7]"),
+      accentBadge: String(
+        body.accentBadge || "bg-[#FEF3C7] text-[#92400E]"
+      ),
+    };
+
     await ref.set(data);
 
-    if (existing.exists) {
-      const attached = await db
-        .collection(COLLECTIONS.products)
-        .where("categorySlug", "==", slug)
-        .get();
-      if (!attached.empty) {
-        const batch = db.batch();
-        for (const doc of attached.docs) {
-          if (doc.data().categoryName !== data.name) {
-            batch.update(doc.ref, { categoryName: data.name });
-          }
+    if (attached && !attached.empty) {
+      const batch = db.batch();
+      let hasUpdates = false;
+      for (const doc of attached.docs) {
+        if (doc.data().categoryName !== data.name) {
+          batch.update(doc.ref, { categoryName: data.name });
+          hasUpdates = true;
         }
+      }
+      if (hasUpdates) {
         await batch.commit();
       }
     }
@@ -128,13 +126,10 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const session = await getSessionUser();
-    if (!session || session.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: "Admin authorization required" },
-        { status: 403 }
-      );
-    }
+    await ensureDatabaseSeeded();
+    const auth = await requireAdmin(["Owner", "Manager"]);
+    if (!auth.ok) return auth.response;
+    const { session } = auth;
     const { searchParams } = new URL(request.url);
     const slug = (searchParams.get("slug") || "").trim();
     if (!slug || !isValidDocId(slug)) {

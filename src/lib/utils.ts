@@ -100,7 +100,18 @@ export interface PincodeEstimate {
   baseShipping: number;
 }
 
-export function checkPincodeServiceability(pincode: string): PincodeEstimate {
+export function checkPincodeServiceability(
+  pincode: string,
+  options?: { tnShippingFee?: number; southIndiaShippingFee?: number }
+): PincodeEstimate {
+  const tnFee =
+    typeof options?.tnShippingFee === "number" && options.tnShippingFee >= 0
+      ? options.tnShippingFee
+      : 120;
+  const southFee =
+    typeof options?.southIndiaShippingFee === "number" && options.southIndiaShippingFee >= 0
+      ? options.southIndiaShippingFee
+      : 180;
   const clean = pincode.trim();
   if (!/^\d{6}$/.test(clean)) {
     return {
@@ -108,7 +119,7 @@ export function checkPincodeServiceability(pincode: string): PincodeEstimate {
       serviceable: false,
       zoneLabel: "Enter a valid 6-digit Indian pincode",
       etaDays: "—",
-      baseShipping: 120,
+      baseShipping: tnFee,
     };
   }
   // Tamil Nadu & Puducherry (60xxxx - 64xxxx)
@@ -118,7 +129,7 @@ export function checkPincodeServiceability(pincode: string): PincodeEstimate {
       serviceable: true,
       zoneLabel: "Tamil Nadu / Puducherry Express Parcel Hub",
       etaDays: "1–3 business days",
-      baseShipping: 120,
+      baseShipping: tnFee,
     };
   }
   // Neighbouring South India states (5xxxx, 67-69xxxx)
@@ -128,7 +139,7 @@ export function checkPincodeServiceability(pincode: string): PincodeEstimate {
       serviceable: true,
       zoneLabel: "South India Authorized Road Carrier",
       etaDays: "3–5 business days",
-      baseShipping: 180,
+      baseShipping: southFee,
     };
   }
   return {
@@ -153,11 +164,23 @@ export function isProductEligibleForCoupon(
   return false;
 }
 
+export function isCouponRedeemableNow(coupon: CouponRecord | undefined): boolean {
+  if (!coupon || coupon.status !== "Active") return false;
+  if (coupon.maxUses && coupon.maxUses > 0 && coupon.uses >= coupon.maxUses) {
+    return false;
+  }
+  if (coupon.expiresAt) {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (todayIso > coupon.expiresAt) return false;
+  }
+  return true;
+}
+
 export function computeCouponDiscount(
   entries: { product: { id?: string; categorySlug?: string }; lineSubtotal: number }[],
   coupon: CouponRecord | undefined
 ): { discount: number; eligibleSubtotal: number } {
-  if (!coupon || coupon.status !== "Active") {
+  if (!isCouponRedeemableNow(coupon) || !coupon) {
     return { discount: 0, eligibleSubtotal: 0 };
   }
   const eligibleSubtotal = entries.reduce(
@@ -180,7 +203,12 @@ export function computeCouponDiscount(
 export function calculateCartTotals(
   entries: { product: Product; quantity: number }[],
   coupon: CouponRecord | undefined,
-  options?: { isPickup?: boolean; baseShipping?: number }
+  options?: {
+    isPickup?: boolean;
+    baseShipping?: number;
+    freeShippingThreshold?: number;
+    gstRatePercent?: number;
+  }
 ) {
   const lineEntries = entries.map((e) => ({
     product: e.product,
@@ -197,10 +225,18 @@ export function calculateCartTotals(
   const { discount } = computeCouponDiscount(lineEntries, coupon);
 
   const taxable = Math.max(0, subtotal - discount);
-  const gst = Math.round(taxable * 0.18);
+  const gstRate =
+    typeof options?.gstRatePercent === "number" && options.gstRatePercent >= 0
+      ? options.gstRatePercent / 100
+      : 0.18;
+  const gst = Math.round(taxable * gstRate);
   const baseShipping = options?.baseShipping ?? 120;
+  const freeThreshold =
+    typeof options?.freeShippingThreshold === "number" && options.freeShippingThreshold >= 0
+      ? options.freeShippingThreshold
+      : 2000;
   const shipping =
-    options?.isPickup || subtotal === 0 || subtotal >= 2000 ? 0 : baseShipping;
+    options?.isPickup || subtotal === 0 || subtotal >= freeThreshold ? 0 : baseShipping;
   const total = taxable + gst + shipping;
 
   return {

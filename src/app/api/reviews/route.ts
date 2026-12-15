@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { COLLECTIONS, getDb } from "@/lib/firebase-admin";
+import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
+import { requireAdmin } from "@/lib/auth";
 import type { DbProduct } from "@/lib/serializers";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { isValidDocId } from "@/lib/utils";
@@ -97,6 +98,83 @@ export async function POST(request: Request) {
     console.error("Create review error:", err);
     return NextResponse.json(
       { error: "Failed to submit review" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    await ensureDatabaseSeeded();
+    const auth = await requireAdmin(["Owner", "Manager", "Support Staff"]);
+    if (!auth.ok) return auth.response;
+    const { session } = auth;
+
+    const { searchParams } = new URL(request.url);
+    const productId = (searchParams.get("productId") || "").trim();
+    const reviewId = (searchParams.get("reviewId") || "").trim();
+    if (!productId || !reviewId || !isValidDocId(productId)) {
+      return NextResponse.json(
+        { error: "Valid productId and reviewId are required" },
+        { status: 400 }
+      );
+    }
+
+    const db = getDb();
+    const productRef = db.collection(COLLECTIONS.products).doc(productId);
+    const result = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(productRef);
+      if (!snap.exists) return null;
+      const product = snap.data() as DbProduct;
+      const existing = Array.isArray(product.reviews) ? product.reviews : [];
+      const nextReviews = existing.filter((r) => r.id !== reviewId);
+      if (nextReviews.length === existing.length) {
+        return { notFoundReview: true as const };
+      }
+      const nextCount = nextReviews.length;
+      const nextRating =
+        nextCount > 0
+          ? Number(
+              (
+                nextReviews.reduce((s, r) => s + Number(r.rating || 5), 0) / nextCount
+              ).toFixed(1)
+            )
+          : 4.8;
+      tx.update(productRef, {
+        reviews: nextReviews,
+        reviewCount: nextCount,
+        rating: nextRating,
+      });
+      return {
+        notFoundReview: false as const,
+        productName: product.name,
+        rating: nextRating,
+        reviewCount: nextCount,
+      };
+    });
+
+    if (!result) {
+      return NextResponse.json({ error: "Product not found" }, { status: 404 });
+    }
+    if (result.notFoundReview) {
+      return NextResponse.json({ error: "Review not found" }, { status: 404 });
+    }
+
+    await logAdminActivity({
+      title: `Removed review on "${result.productName}"`,
+      by: session.name,
+      dotColor: "bg-[#991B1B]",
+    });
+
+    return NextResponse.json({
+      ok: true,
+      rating: result.rating,
+      reviewCount: result.reviewCount,
+    });
+  } catch (err) {
+    console.error("Delete review error:", err);
+    return NextResponse.json(
+      { error: "Failed to remove review" },
       { status: 500 }
     );
   }

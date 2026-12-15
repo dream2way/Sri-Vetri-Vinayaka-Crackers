@@ -5,7 +5,8 @@ import {
   logAdminActivity,
   syncCategoryMetrics,
 } from "@/lib/firebase-admin";
-import { getSessionUser } from "@/lib/auth";
+import { ensureDatabaseSeeded } from "@/lib/seed";
+import { requireAdmin } from "@/lib/auth";
 import { isValidDocId } from "@/lib/utils";
 
 export async function DELETE(
@@ -13,13 +14,10 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getSessionUser();
-    if (!session || session.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: "Admin authorization required" },
-        { status: 403 }
-      );
-    }
+    await ensureDatabaseSeeded();
+    const auth = await requireAdmin(["Owner", "Manager"]);
+    if (!auth.ok) return auth.response;
+    const { session } = auth;
     const { id } = await params;
     if (!isValidDocId(id)) {
       return NextResponse.json({ error: "Invalid product ID" }, { status: 400 });

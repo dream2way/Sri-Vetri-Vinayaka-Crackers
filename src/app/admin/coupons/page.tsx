@@ -6,6 +6,7 @@ import * as Switch from "@radix-ui/react-switch";
 import { Plus, Trash2, Upload, X, Sparkles, ExternalLink } from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/context/StoreContext";
+import type { CouponRecord } from "@/data/store";
 import type { ShowroomConfig } from "@/store/useAppStore";
 import { formatINR } from "@/lib/utils";
 
@@ -15,6 +16,7 @@ export default function AdminCouponsPage() {
     products,
     categories,
     addCoupon,
+    updateCoupon,
     toggleCouponStatus,
     deleteCoupon,
     showroom,
@@ -37,18 +39,73 @@ export default function AdminCouponsPage() {
   const [offerError, setOfferError] = useState<string | null>(null);
 
   // Coupon state
+  const [editingCode, setEditingCode] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [title, setTitle] = useState("");
   const [discountType, setDiscountType] = useState<"percent" | "flat">("percent");
   const [value, setValue] = useState(15);
   const [minOrder, setMinOrder] = useState(1000);
-  const [couponScope, setCouponScope] = useState<"all" | "category" | "products">("all");
+  const [couponStatus, setCouponStatus] = useState<CouponRecord["status"]>("Active");
+  const [maxUses, setMaxUses] = useState("");
+  const [expiresAt, setExpiresAt] = useState("");
+  const [couponScope, setCouponScope] = useState<
+    "all" | "category" | "products" | "combined"
+  >("all");
   const [selectedCats, setSelectedCats] = useState<string[]>([]);
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [productSearch, setProductSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const resetCouponForm = () => {
+    setEditingCode(null);
+    setCode("");
+    setTitle("");
+    setDiscountType("percent");
+    setValue(15);
+    setMinOrder(1000);
+    setCouponStatus("Active");
+    setMaxUses("");
+    setExpiresAt("");
+    setCouponScope("all");
+    setSelectedCats([]);
+    setSelectedProductIds([]);
+    setProductSearch("");
+    setErrorMsg(null);
+  };
+
+  const startEditCoupon = (c: CouponRecord) => {
+    setErrorMsg(null);
+    setEditingCode(c.code);
+    setCode(c.code);
+    setTitle(c.title);
+    setDiscountType(c.discountType);
+    setValue(c.value);
+    setMinOrder(c.minOrder);
+    setCouponStatus(c.status);
+    setMaxUses(c.maxUses ? String(c.maxUses) : "");
+    setExpiresAt(c.expiresAt || "");
+    const pIds = c.applicableProductIds ?? [];
+    const cSlugs = c.applicableCategorySlugs ?? [];
+    if (pIds.length > 0 && cSlugs.length > 0) {
+      setCouponScope("combined");
+      setSelectedProductIds(pIds);
+      setSelectedCats(cSlugs);
+    } else if (pIds.length > 0) {
+      setCouponScope("products");
+      setSelectedProductIds(pIds);
+      setSelectedCats([]);
+    } else if (cSlugs.length > 0) {
+      setCouponScope("category");
+      setSelectedCats(cSlugs);
+      setSelectedProductIds([]);
+    } else {
+      setCouponScope("all");
+      setSelectedCats([]);
+      setSelectedProductIds([]);
+    }
+  };
 
   const uploadedProductImages = products
     .filter((p) => Boolean(p.imageUrl))
@@ -85,18 +142,28 @@ export default function AdminCouponsPage() {
       return;
     }
     const previousEnabled = offerEnabled;
+    setSavingOffer(true);
     setOfferDraft((d) => ({ ...d, specialOfferEnabled: next }));
-    const res = await updateShowroom({
-      specialOfferEnabled: next,
-      specialOfferImageUrl: offerImageUrl,
-      specialOfferBadge: offerBadge,
-      specialOfferTitle: offerTitle,
-      specialOfferSubtitle: offerSubtitle,
-      specialOfferCtaText: offerCtaText,
-      specialOfferCtaLink: offerCtaLink,
-    });
+    const res = await updateShowroom(
+      showroom.specialOfferTitle?.trim()
+        ? { specialOfferEnabled: next }
+        : {
+            specialOfferEnabled: next,
+            specialOfferImageUrl: offerImageUrl,
+            specialOfferBadge: offerBadge,
+            specialOfferTitle: offerTitle,
+            specialOfferSubtitle: offerSubtitle,
+            specialOfferCtaText: offerCtaText,
+            specialOfferCtaLink: offerCtaLink,
+          }
+    );
+    setSavingOffer(false);
     if (res.ok) {
-      setOfferDraft({});
+      setOfferDraft((d) => {
+        const rest = { ...d };
+        delete rest.specialOfferEnabled;
+        return rest;
+      });
     } else {
       setOfferDraft((d) => ({ ...d, specialOfferEnabled: previousEnabled }));
       setOfferError(res.error || "Failed to update offer banner status");
@@ -124,9 +191,13 @@ export default function AdminCouponsPage() {
     setOfferDraft({});
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleCreateOrSaveCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code.trim() || !title.trim()) return;
+    const cleanedCode = code.trim().replace(/\s+/g, "").toUpperCase();
+    if (!cleanedCode || !title.trim()) {
+      setErrorMsg("Coupon code (no spaces) and description are required.");
+      return;
+    }
     if (couponScope === "category" && selectedCats.length === 0) {
       setErrorMsg("Select at least one category for this coupon.");
       return;
@@ -135,30 +206,46 @@ export default function AdminCouponsPage() {
       setErrorMsg("Select at least one product for this coupon.");
       return;
     }
+    if (
+      couponScope === "combined" &&
+      selectedCats.length === 0 &&
+      selectedProductIds.length === 0
+    ) {
+      setErrorMsg("Select at least one category or product for this coupon.");
+      return;
+    }
+    const parsedMaxUses = maxUses.trim() ? Number(maxUses) : null;
+    if (parsedMaxUses !== null && (!Number.isInteger(parsedMaxUses) || parsedMaxUses < 1)) {
+      setErrorMsg("Max redemptions must be a whole number >= 1.");
+      return;
+    }
+
     setErrorMsg(null);
     setSaving(true);
-    const res = await addCoupon({
-      code: code.trim().toUpperCase(),
+    const payload: CouponRecord = {
+      code: editingCode ?? cleanedCode,
       title: title.trim(),
       discountType,
       value,
       minOrder,
-      status: "Active",
-      uses: 0,
-      applicableCategorySlugs: couponScope === "category" ? selectedCats : [],
-      applicableProductIds: couponScope === "products" ? selectedProductIds : [],
-    });
+      status: couponStatus,
+      uses: editingCode ? coupons.find((c) => c.code === editingCode)?.uses ?? 0 : 0,
+      maxUses: parsedMaxUses,
+      expiresAt: expiresAt.trim() || null,
+      applicableCategorySlugs:
+        couponScope === "category" || couponScope === "combined" ? selectedCats : [],
+      applicableProductIds:
+        couponScope === "products" || couponScope === "combined"
+          ? selectedProductIds
+          : [],
+    };
+    const res = editingCode ? await updateCoupon(payload) : await addCoupon(payload);
     setSaving(false);
     if (!res.ok) {
-      setErrorMsg(res.error || "Could not create coupon");
+      setErrorMsg(res.error || "Could not save coupon");
       return;
     }
-    setCode("");
-    setTitle("");
-    setCouponScope("all");
-    setSelectedCats([]);
-    setSelectedProductIds([]);
-    setProductSearch("");
+    resetCouponForm();
   };
 
   return (
@@ -417,11 +504,14 @@ export default function AdminCouponsPage() {
             {coupons.map((c) => {
               const prodCount = c.applicableProductIds?.length ?? 0;
               const catCount = c.applicableCategorySlugs?.length ?? 0;
+              const catNames = (c.applicableCategorySlugs ?? []).map(
+                (slug) => categories.find((cat) => cat.slug === slug)?.name ?? slug
+              );
               const scopeLabel =
                 prodCount > 0
                   ? `${prodCount} Selected Product(s)`
                   : catCount > 0
-                    ? `Categories: ${c.applicableCategorySlugs?.join(", ")}`
+                    ? `Categories: ${catNames.join(", ")}`
                     : "All Products";
               return (
                 <div
@@ -449,10 +539,19 @@ export default function AdminCouponsPage() {
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
                           c.status === "Active"
                             ? "bg-[#DCFCE7] text-[#15803D]"
-                            : "bg-[#FEE2E2] text-[#991B1B]"
+                            : c.status === "Scheduled"
+                              ? "bg-[#FEF3C7] text-[#92400E]"
+                              : "bg-[#FEE2E2] text-[#991B1B]"
                         }`}
                       >
                         {c.status}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startEditCoupon(c)}
+                        className="text-[11px] font-bold text-[#C8430A] hover:underline cursor-pointer"
+                      >
+                        Edit
                       </button>
                       <button
                         type="button"
@@ -462,6 +561,7 @@ export default function AdminCouponsPage() {
                           if (!window.confirm(`Delete coupon "${c.code}" permanently?`)) return;
                           setBusyCode(c.code);
                           await deleteCoupon(c.code);
+                          if (editingCode === c.code) resetCouponForm();
                           setBusyCode(null);
                         }}
                         className="text-[#8C8278] hover:text-[#991B1B] cursor-pointer disabled:opacity-50"
@@ -475,7 +575,9 @@ export default function AdminCouponsPage() {
                     Applies to: {scopeLabel}
                   </p>
                   <p className="text-xs text-[#5C554E]">
-                    Min Order: <strong>{formatINR(c.minOrder)}</strong> • {c.uses} redemptions
+                    Min Order: <strong>{formatINR(c.minOrder)}</strong> • {c.uses}
+                    {c.maxUses ? ` / ${c.maxUses}` : ""} redemptions
+                    {c.expiresAt ? ` • Expires ${c.expiresAt}` : ""}
                   </p>
                 </div>
               );
@@ -483,12 +585,25 @@ export default function AdminCouponsPage() {
           </div>
 
           <form
-            onSubmit={handleCreate}
+            onSubmit={handleCreateOrSaveCoupon}
             className="bg-white rounded-2xl border border-[#EEDCC9] p-6 max-w-3xl space-y-4"
           >
-            <h3 className="font-extrabold text-base text-[#1F1D1B]">Create New Coupon Code</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-extrabold text-base text-[#1F1D1B]">
+                {editingCode ? `Edit Coupon: ${editingCode}` : "Create New Coupon Code"}
+              </h3>
+              {editingCode && (
+                <button
+                  type="button"
+                  onClick={resetCouponForm}
+                  className="text-xs font-bold text-[#5C554E] hover:underline cursor-pointer"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
             {errorMsg && (
-              <div className="rounded-xl bg-[#FEE2E2] text-[#991B1B] px-3.5 py-2 text-xs font-bold">
+              <div role="alert" className="rounded-xl bg-[#FEE2E2] text-[#991B1B] px-3.5 py-2 text-xs font-bold">
                 {errorMsg}
               </div>
             )}
@@ -500,10 +615,14 @@ export default function AdminCouponsPage() {
                 <input
                   id="cp-code"
                   required
+                  readOnly={Boolean(editingCode)}
+                  aria-readonly={Boolean(editingCode)}
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   placeholder="e.g., SIVAKASI15"
-                  className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs uppercase font-bold"
+                  className={`w-full rounded-xl border border-[#EEDCC9] px-3 py-2 text-xs uppercase font-bold ${
+                    editingCode ? "bg-[#FFF7EE]/60 text-[#5C554E] cursor-not-allowed" : "bg-[#FFF7EE]"
+                  }`}
                 />
               </div>
               <div>
@@ -568,6 +687,49 @@ export default function AdminCouponsPage() {
                   />
                 </div>
               </div>
+              <div>
+                <label htmlFor="cp-status" className="block text-xs font-bold mb-1">
+                  Status
+                </label>
+                <select
+                  id="cp-status"
+                  value={couponStatus}
+                  onChange={(e) => setCouponStatus(e.target.value as CouponRecord["status"])}
+                  className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
+                >
+                  <option value="Active">Active</option>
+                  <option value="Scheduled">Scheduled</option>
+                  <option value="Expired">Expired</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="cp-max-uses" className="block text-xs font-bold mb-1">
+                    Max Uses (Optional)
+                  </label>
+                  <input
+                    id="cp-max-uses"
+                    type="number"
+                    min={1}
+                    value={maxUses}
+                    onChange={(e) => setMaxUses(e.target.value)}
+                    placeholder="Unlimited"
+                    className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cp-expires" className="block text-xs font-bold mb-1">
+                    Expiry Date (Optional)
+                  </label>
+                  <input
+                    id="cp-expires"
+                    type="date"
+                    value={expiresAt}
+                    onChange={(e) => setExpiresAt(e.target.value)}
+                    className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
             </div>
 
             {/* Coupon Scope (Storewide vs Category vs Specific Products) */}
@@ -583,11 +745,16 @@ export default function AdminCouponsPage() {
                   { id: "all", label: "All Products (Storewide)" },
                   { id: "category", label: "Specific Category" },
                   { id: "products", label: "Specific Products" },
+                  { id: "combined", label: "Categories & Products" },
                 ].map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => setCouponScope(opt.id as "all" | "category" | "products")}
+                    onClick={() =>
+                      setCouponScope(
+                        opt.id as "all" | "category" | "products" | "combined"
+                      )
+                    }
                     className={`rounded-xl px-3 py-1.5 text-xs font-bold border cursor-pointer ${
                       couponScope === opt.id
                         ? "border-[#C8430A] bg-[#FEECE2] text-[#C8430A]"
@@ -599,7 +766,7 @@ export default function AdminCouponsPage() {
                 ))}
               </div>
 
-              {couponScope === "category" && (
+              {(couponScope === "category" || couponScope === "combined") && (
                 <div className="flex flex-wrap gap-2 pt-1">
                   {categories.map((cat) => {
                     const checked = selectedCats.includes(cat.slug);
@@ -631,7 +798,7 @@ export default function AdminCouponsPage() {
                 </div>
               )}
 
-              {couponScope === "products" && (
+              {(couponScope === "products" || couponScope === "combined") && (
                 <div className="space-y-2 pt-1">
                   <input
                     aria-label="Filter products by name or SKU"
@@ -674,7 +841,7 @@ export default function AdminCouponsPage() {
                               className="accent-[#C8430A]"
                             />
                             <span className="truncate">
-                              {prod.name} ({formatINR(prod.price)})
+                              {prod.name} ({formatINR(prod.price)}){prod.status === "Draft" ? " [Hidden]" : ""}
                             </span>
                           </label>
                         );
@@ -689,7 +856,14 @@ export default function AdminCouponsPage() {
               disabled={saving}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold text-xs px-5 py-2.5 cursor-pointer"
             >
-              <Plus className="w-4 h-4" /> {saving ? "Publishing..." : "Publish Active Coupon"}
+              <Plus className="w-4 h-4" />
+              {saving
+                ? "Saving..."
+                : editingCode
+                  ? "Save Coupon Changes"
+                  : couponStatus === "Active"
+                    ? "Publish Active Coupon"
+                    : `Create ${couponStatus} Coupon`}
             </button>
           </form>
         </div>

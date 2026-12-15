@@ -193,6 +193,12 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+    if (user.active === false) {
+      return NextResponse.json(
+        { error: "Your account has been suspended. Please contact showroom support." },
+        { status: 403 }
+      );
+    }
 
     await setSessionCookie(
       {

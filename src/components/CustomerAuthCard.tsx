@@ -13,7 +13,7 @@ export function CustomerAuthCard({
   defaultTab?: "signin" | "register";
 }) {
   const router = useRouter();
-  const { showroom, refreshBootstrap, showToast } = useStore();
+  const { showroom, savedLists, customerLoggedIn, refreshBootstrap, showToast } = useStore();
   const [tab, setTab] = useState<"signin" | "register">(defaultTab);
   const [showPass, setShowPass] = useState(false);
 
@@ -50,6 +50,20 @@ export function CustomerAuthCard({
         setErrorMsg(data.error || "Sign in failed");
         setLoading(false);
         return;
+      }
+      if (!customerLoggedIn && savedLists.length > 0) {
+        for (const list of savedLists) {
+          if (list.productIds.length === 0) continue;
+          await fetch("/api/account", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "save_list",
+              name: list.name,
+              productIds: list.productIds,
+            }),
+          }).catch(() => {});
+        }
       }
       await refreshBootstrap();
       showToast("Signed in to Customer Portal");

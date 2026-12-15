@@ -141,10 +141,15 @@ export default function CheckoutPage() {
   };
 
   const activeCouponObj = coupons.find((c) => c.code === appliedCoupon);
-  const pinInfo = checkPincodeServiceability(pincode);
+  const pinInfo = checkPincodeServiceability(pincode, {
+    tnShippingFee: showroom.tnShippingFee,
+    southIndiaShippingFee: showroom.southIndiaShippingFee,
+  });
   const totals = calculateCartTotals(cart, activeCouponObj, {
     isPickup: deliveryMode === "pickup",
     baseShipping: pinInfo.baseShipping,
+    freeShippingThreshold: showroom.freeShippingThreshold,
+    gstRatePercent: showroom.gstRatePercent,
   });
 
   const verifyAndFinish = async (payload: {
@@ -646,9 +651,11 @@ export default function CheckoutPage() {
             <CheckCircle2 className="w-4 h-4" />
             {submitting
               ? "Initializing Gateway..."
-              : paymentMethod === "Cash on Delivery"
-                ? "Confirm COD Order"
-                : `Proceed to Pay ${formatINR(totals.total)}`}
+              : totals.total < 1
+                ? "Place Free Order (Coupon Applied)"
+                : paymentMethod === "Cash on Delivery"
+                  ? "Confirm COD Order"
+                  : `Proceed to Pay ${formatINR(totals.total)}`}
           </button>
           {deliveryMode === "delivery" && totals.subtotal < 500 && (
             <p className="text-[11px] text-[#991B1B] text-center font-semibold">

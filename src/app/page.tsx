@@ -71,7 +71,10 @@ export default function HomePage() {
                 <ShieldCheck className="w-4 h-4" /> PESO Approved Stock
               </span>
               <span className="inline-flex items-center gap-1.5 font-semibold">
-                <Truck className="w-4 h-4 text-[#C8430A]" /> Free TN Parcel Shipping ₹2,000+
+                <Truck className="w-4 h-4 text-[#C8430A]" />{" "}
+                {(showroom.freeShippingThreshold ?? 2000) === 0
+                  ? "Free TN Parcel Shipping"
+                  : `Free TN Parcel Shipping ${formatINR(showroom.freeShippingThreshold ?? 2000)}+`}
               </span>
               <span className="inline-flex items-center gap-1.5 font-semibold">
                 <Award className="w-4 h-4 text-[#D97706]" /> Direct Sivakasi Factory Rates

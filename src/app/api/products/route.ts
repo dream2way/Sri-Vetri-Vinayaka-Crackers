@@ -6,7 +6,7 @@ import {
   syncCategoryMetrics,
 } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, requireAdmin } from "@/lib/auth";
 import { serializeProduct, type DbProduct } from "@/lib/serializers";
 import { isValidDocId, sanitizeSafeUrl, slugify } from "@/lib/utils";
 import type { CategorySlug, Product } from "@/data/store";
@@ -36,13 +36,9 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     await ensureDatabaseSeeded();
-    const session = await getSessionUser();
-    if (!session || session.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: "Admin authorization required" },
-        { status: 403 }
-      );
-    }
+    const auth = await requireAdmin(["Owner", "Manager"]);
+    if (!auth.ok) return auth.response;
+    const { session } = auth;
 
     const db = getDb();
     const p = await request.json().catch(() => null);
@@ -171,6 +167,30 @@ export async function POST(request: Request) {
           .map((g: unknown) => sanitizeSafeUrl(g, ""))
           .filter(Boolean)
       : [];
+    const specs = Array.isArray(p.specs)
+      ? p.specs
+          .map((sp: unknown): { label: string; value: string } | null => {
+            if (!sp || typeof sp !== "object") return null;
+            const label = String((sp as { label?: unknown }).label || "").trim();
+            const value = String((sp as { value?: unknown }).value || "").trim();
+            return label && value ? { label, value } : null;
+          })
+          .filter(
+            (x: { label: string; value: string } | null): x is { label: string; value: string } =>
+              x !== null
+          )
+      : [];
+    const ALLOWED_ART_VARIANTS = new Set([
+      "gold",
+      "crimson",
+      "emerald",
+      "indigo",
+      "amber",
+      "terracotta",
+    ]);
+    const artVariant = (
+      ALLOWED_ART_VARIANTS.has(String(p.artVariant)) ? String(p.artVariant) : "gold"
+    ) as Product["artVariant"];
 
     const saved: DbProduct = {
       id,
@@ -200,11 +220,11 @@ export async function POST(request: Request) {
         | "Draft",
       rating: existing?.rating ?? 4.8,
       reviewCount: existing?.reviewCount ?? 0,
-      artVariant: String(p.artVariant || "gold") as Product["artVariant"],
+      artVariant,
       imageUrl,
       galleryImages,
       bulkTiers,
-      specs: Array.isArray(p.specs) ? p.specs : [],
+      specs,
       reviews: existing?.reviews ?? [],
       createdAtMs: existing?.createdAtMs ?? Date.now(),
     };
@@ -228,6 +248,91 @@ export async function POST(request: Request) {
     console.error("Save product error:", err);
     return NextResponse.json(
       { error: "Failed to save product" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    await ensureDatabaseSeeded();
+    const auth = await requireAdmin(["Owner", "Manager", "Dispatch Desk"]);
+    if (!auth.ok) return auth.response;
+    const { session } = auth;
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
+
+    const ids = Array.isArray(body.ids)
+      ? Array.from(
+          new Set<string>(
+            body.ids
+              .map((id: unknown) => String(id).trim())
+              .filter(isValidDocId)
+          )
+        ).slice(0, 100)
+      : [];
+    const action = String(body.action || "");
+    if (ids.length === 0 || !["publish", "hide", "restock"].includes(action)) {
+      return NextResponse.json(
+        { error: "Valid product IDs and bulk action are required." },
+        { status: 400 }
+      );
+    }
+
+    const delta = Number(body.delta ?? 10);
+    if (action === "restock" && (!Number.isInteger(delta) || delta === 0)) {
+      return NextResponse.json(
+        { error: "Restock delta must be a non-zero whole number." },
+        { status: 400 }
+      );
+    }
+
+    const db = getDb();
+    const snaps = await Promise.all(
+      ids.map((id) => db.collection(COLLECTIONS.products).doc(id).get())
+    );
+    const batch = db.batch();
+    const touchedCategories = new Set<string>();
+    let updatedCount = 0;
+
+    for (const snap of snaps) {
+      if (!snap.exists) continue;
+      const prod = snap.data() as DbProduct;
+      if (action === "publish") {
+        batch.update(snap.ref, { status: "Published" });
+      } else if (action === "hide") {
+        batch.update(snap.ref, { status: "Draft" });
+      } else {
+        const nextStock = Math.max(0, Number(prod.stock || 0) + delta);
+        batch.update(snap.ref, { stock: nextStock });
+      }
+      if (prod.categorySlug) touchedCategories.add(prod.categorySlug);
+      updatedCount += 1;
+    }
+
+    if (updatedCount > 0) {
+      await batch.commit();
+      await Promise.all(
+        Array.from(touchedCategories).map((slug) => syncCategoryMetrics(slug))
+      );
+      await logAdminActivity({
+        title:
+          action === "restock"
+            ? `Bulk adjusted stock (${delta > 0 ? `+${delta}` : delta}) on ${updatedCount} product(s)`
+            : `Bulk ${action === "publish" ? "published" : "hid"} ${updatedCount} product(s)`,
+        by: session.name,
+        dotColor: "bg-[#C8430A]",
+      });
+    }
+
+    return NextResponse.json({ ok: true, updatedCount });
+  } catch (err) {
+    console.error("Bulk update products error:", err);
+    return NextResponse.json(
+      { error: "Failed to bulk update products" },
       { status: 500 }
     );
   }

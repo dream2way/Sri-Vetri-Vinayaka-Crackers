@@ -14,6 +14,7 @@ import {
   type DbUser,
 } from "@/lib/serializers";
 import type { Category, CouponRecord } from "@/data/store";
+import { SHOWROOM } from "@/data/store";
 import { normalizeIndianPhone, sortCategories } from "@/lib/utils";
 
 function formatRelativeTime(createdAtMs: unknown, fallback: string): string {
@@ -46,7 +47,9 @@ export async function GET() {
         db.collection(COLLECTIONS.coupons).get(),
       ]);
 
-    const showroom = showroomSnap.exists ? showroomSnap.data() : null;
+    const showroom = showroomSnap.exists
+      ? { ...SHOWROOM, ...showroomSnap.data() }
+      : { ...SHOWROOM };
     const categories = sortCategories(
       categoriesSnap.docs.map((d) =>
         serializeCategory({ slug: d.id, ...(d.data() as Partial<Category>) })
@@ -77,6 +80,7 @@ export async function GET() {
       totalSpent: number;
       joinedDate: string;
       whatsappConsent: boolean;
+      active: boolean;
     }[] = [];
     let adminActivity: {
       id: string;
@@ -101,7 +105,7 @@ export async function GET() {
           db
             .collection(COLLECTIONS.adminActivity)
             .orderBy("createdAtMs", "desc")
-            .limit(12)
+            .limit(30)
             .get(),
         ]);
 
@@ -176,6 +180,7 @@ export async function GET() {
           totalSpent: userOrders.reduce((s, o) => s + Number(o.total || 0), 0),
           joinedDate: String(u.joinedDate || ""),
           whatsappConsent: Boolean(u.whatsappConsent),
+          active: u.active !== false,
         };
       });
     } else if (session?.role === "CUSTOMER") {

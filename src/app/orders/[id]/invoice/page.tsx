@@ -65,9 +65,19 @@ export default function OrderInvoicePage({
   }
 
   const isCancelled = order.status === "Cancelled";
+  const isRefunded = order.paymentStatus === "Refunded";
   const isPaid = order.paymentStatus === "Paid";
   const isPending = order.status === "Pending";
   const isInterState = !/^6(0[0-46-9]|[1-4]\d)/.test(String(order.pincode || "").trim());
+  const taxable = Math.max(0, order.subtotal - order.discount);
+  const effectiveGstPct =
+    taxable > 0 && order.gst >= 0
+      ? Math.round((order.gst / taxable) * 100)
+      : Number(showroom.gstRatePercent ?? 18);
+  const halfGstPct =
+    Number.isInteger(effectiveGstPct / 2)
+      ? String(effectiveGstPct / 2)
+      : (effectiveGstPct / 2).toFixed(1);
   const backHref = adminLoggedIn
     ? "/admin/orders"
     : customerLoggedIn
@@ -213,6 +223,9 @@ export default function OrderInvoicePage({
             {order.trackingNumber && (
               <p className="text-[#5C554E] mt-1">Tracking: {order.trackingNumber}</p>
             )}
+            {order.cancellationReason && (
+              <p className="text-[#991B1B] mt-1">Reason: {order.cancellationReason}</p>
+            )}
             <p className="text-[#5C554E] mt-1">HSN Code: 3604 (Pyrotechnic Articles)</p>
           </div>
         </div>
@@ -257,7 +270,11 @@ export default function OrderInvoicePage({
               </div>
             )}
             <div className="flex justify-between text-[#5C554E]">
-              <span>{isInterState ? "IGST (18%)" : "CGST (9%) + SGST (9%)"}</span>
+              <span>
+                {isInterState
+                  ? `IGST (${effectiveGstPct}%)`
+                  : `CGST (${halfGstPct}%) + SGST (${halfGstPct}%)`}
+              </span>
               <span className="font-bold text-[#1F1D1B]">{formatINR(order.gst)}</span>
             </div>
             <div className="flex justify-between text-[#5C554E]">
@@ -268,11 +285,15 @@ export default function OrderInvoicePage({
             </div>
             <div className="flex justify-between pt-2.5 border-t border-[#EEDCC9] text-base font-extrabold text-[#1F1D1B]">
               <span>
-                {isPaid
-                  ? "Total Paid"
-                  : order.total === 0
-                    ? "Total Payable"
-                    : `Total Payable (${order.paymentStatus})`}
+                {isCancelled && isRefunded
+                  ? "Total Refunded"
+                  : isCancelled && isPaid
+                    ? "Total Paid (Cancelled)"
+                    : isPaid
+                      ? "Total Paid"
+                      : order.total === 0
+                        ? "Total Payable"
+                        : `Total Payable (${order.paymentStatus})`}
               </span>
               <span>{formatINR(order.total)}</span>
             </div>

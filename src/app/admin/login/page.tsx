@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Lock, Eye, EyeOff } from "lucide-react";
@@ -9,12 +9,18 @@ import { useStore } from "@/context/StoreContext";
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const { showroom, refreshBootstrap, showToast } = useStore();
+  const { showroom, refreshBootstrap, showToast, bootstrapped, adminLoggedIn } = useStore();
   const [showPass, setShowPass] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (bootstrapped && adminLoggedIn) {
+      router.replace("/admin");
+    }
+  }, [bootstrapped, adminLoggedIn, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

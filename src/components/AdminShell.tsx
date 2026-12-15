@@ -33,7 +33,7 @@ const ADMIN_NAV = [
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { toastMessage, showroom, logoutAdmin, bootstrapped, adminLoggedIn } = useStore();
+  const { toastMessage, showroom, logoutAdmin, bootstrapped, adminLoggedIn, adminRole } = useStore();
 
   if (!bootstrapped) {
     return (
@@ -88,7 +88,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 <p className="font-extrabold text-xs text-[#1F1D1B] leading-tight">
                   {showroom.brandName}
                 </p>
-                <p className="text-[11px] font-bold text-[#C8430A]">Admin Console</p>
+                <p className="text-[11px] font-bold text-[#C8430A]">
+                  Admin Console{adminRole ? ` • ${adminRole}` : ""}
+                </p>
               </div>
             </Link>
             <div className="flex lg:hidden items-center gap-2">
