@@ -119,7 +119,7 @@ export async function syncCategoryMetrics(categorySlug: string) {
     .get();
   const published = prodSnap.docs
     .map((d) => d.data() as { status?: string; price?: number })
-    .filter((p) => p.status !== "Draft");
+    .filter((p) => p.status === "Published");
   const prices = published
     .map((p) => Number(p.price || 0))
     .filter((n) => Number.isFinite(n) && n > 0);

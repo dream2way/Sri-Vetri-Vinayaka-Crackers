@@ -80,12 +80,22 @@ export function serializeProduct(p: Partial<DbProduct> & { id: string }): Produc
     overviewTitle: String(p.overviewTitle || ""),
     overviewBody: String(p.overviewBody || ""),
     featured: Boolean(p.featured),
-    status: (p.status === "Draft" ? "Draft" : "Published") as "Published" | "Draft",
+    status: (p.status === "Draft" || p.status === "Internal" ? p.status : "Published") as
+      | "Published"
+      | "Draft"
+      | "Internal",
     rating: Number(p.rating ?? 4.8),
     reviewCount: Number(p.reviewCount ?? 0),
     artVariant: (p.artVariant || "gold") as Product["artVariant"],
     imageUrl: p.imageUrl || undefined,
     galleryImages: Array.isArray(p.galleryImages) ? p.galleryImages : [],
+    subCategory: p.subCategory ? String(p.subCategory) : undefined,
+    videoUrl: p.videoUrl ? String(p.videoUrl) : undefined,
+    highlightBadge: p.highlightBadge ? String(p.highlightBadge) : undefined,
+    sortOrder:
+      p.sortOrder !== undefined && Number.isFinite(Number(p.sortOrder))
+        ? Number(p.sortOrder)
+        : undefined,
     bulkTiers: Array.isArray(p.bulkTiers) ? p.bulkTiers : [],
     specs: Array.isArray(p.specs) ? p.specs : [],
     reviews: Array.isArray(p.reviews) ? p.reviews : [],
@@ -105,6 +115,12 @@ export function serializeOrder(o: Partial<DbOrder> & { id: string }): OrderRecor
     pincode: String(o.pincode || ""),
     paymentMethod: (o.paymentMethod || "UPI") as OrderRecord["paymentMethod"],
     paymentStatus: (o.paymentStatus || "Awaiting Gateway") as OrderRecord["paymentStatus"],
+    paidAmount:
+      o.paidAmount !== undefined && Number.isFinite(Number(o.paidAmount))
+        ? Number(o.paidAmount)
+        : o.paymentStatus === "Paid"
+          ? Number(o.total || 0)
+          : 0,
     status: (o.status || "Pending") as OrderRecord["status"],
     cancellationReason: o.cancellationReason || undefined,
     trackingNumber: o.trackingNumber || undefined,
@@ -152,6 +168,12 @@ export function serializeCategory(
     startingPrice: Number(c.startingPrice || 0),
     accentBg: String(c.accentBg || "bg-[#FEF3C7]"),
     accentBadge: String(c.accentBadge || "bg-[#FEF3C7] text-[#92400E]"),
+    imageUrl: c.imageUrl ? String(c.imageUrl) : undefined,
+    sortOrder:
+      c.sortOrder !== undefined && Number.isFinite(Number(c.sortOrder))
+        ? Number(c.sortOrder)
+        : undefined,
+    active: c.active !== false,
   };
 }
 

@@ -14,6 +14,7 @@ import {
   type EnquiryRecord,
   type CustomerRecord,
   type CouponRecord,
+  type StoreSliderBanner,
 } from "@/data/store";
 import { isCouponRedeemableNow } from "@/lib/utils";
 
@@ -74,6 +75,8 @@ export interface ShowroomConfig {
   gstRatePercent: number;
   tnShippingFee: number;
   southIndiaShippingFee: number;
+  showPrices: boolean;
+  sliders: StoreSliderBanner[];
 }
 
 export interface BootstrapPayload {
@@ -169,7 +172,19 @@ export interface AppStoreState {
     status: OrderRecord["status"],
     tracking?: string,
     paymentStatus?: OrderRecord["paymentStatus"],
-    cancellationReason?: string
+    cancellationReason?: string,
+    extra?: {
+      paidAmount?: number;
+      customerDetails?: {
+        customerName?: string;
+        customerPhone?: string;
+        customerEmail?: string;
+        city?: string;
+        address?: string;
+        pincode?: string;
+        deliverySlot?: string;
+      };
+    }
   ) => Promise<MutationResult>;
   deleteOrder: (id: string) => Promise<MutationResult>;
   addProductReview: (
@@ -187,10 +202,13 @@ export interface AppStoreState {
   deleteEnquiry: (id: string) => Promise<MutationResult>;
 
   saveProduct: (product: Product) => Promise<MutationResult>;
+  setProductStockExact: (id: string, stock: number) => Promise<MutationResult>;
   deleteProduct: (id: string) => Promise<MutationResult>;
   saveCategory: (
     category: Partial<Category> & { name: string; isNew?: boolean }
   ) => Promise<MutationResult>;
+  reorderCategories: (orderedSlugs: string[]) => Promise<MutationResult>;
+  toggleCategoryActive: (slug: string, active: boolean) => Promise<MutationResult>;
   deleteCategory: (slug: string) => Promise<MutationResult>;
   addCoupon: (coupon: CouponRecord) => Promise<MutationResult>;
   updateCoupon: (coupon: CouponRecord) => Promise<MutationResult>;
@@ -351,6 +369,8 @@ export const useAppStore = create<AppStoreState>()(
                   gstRatePercent: Number(data.showroom.gstRatePercent ?? 18),
                   tnShippingFee: Number(data.showroom.tnShippingFee ?? 120),
                   southIndiaShippingFee: Number(data.showroom.southIndiaShippingFee ?? 180),
+                  showPrices: data.showroom.showPrices !== false,
+                  sliders: Array.isArray(data.showroom.sliders) ? data.showroom.sliders : [],
                 }
               : s.showroom,
             whatsappClicks: data.showroom?.whatsappClicks ?? s.whatsappClicks,
@@ -614,7 +634,14 @@ export const useAppStore = create<AppStoreState>()(
         }));
       },
 
-      updateOrderStatus: async (id, status, tracking, paymentStatus, cancellationReason) => {
+      updateOrderStatus: async (
+        id,
+        status,
+        tracking,
+        paymentStatus,
+        cancellationReason,
+        extra
+      ) => {
         const res = await apiJson<{ order: OrderRecord }>(
           `/api/orders/${encodeURIComponent(id)}`,
           "PATCH",
@@ -623,6 +650,8 @@ export const useAppStore = create<AppStoreState>()(
             trackingNumber: tracking,
             ...(paymentStatus ? { paymentStatus } : {}),
             ...(cancellationReason !== undefined ? { cancellationReason } : {}),
+            ...(extra?.paidAmount !== undefined ? { paidAmount: extra.paidAmount } : {}),
+            ...(extra?.customerDetails ? { customerDetails: extra.customerDetails } : {}),
           }
         );
         if (!res.ok || !res.data?.order) {
@@ -768,6 +797,25 @@ export const useAppStore = create<AppStoreState>()(
         return { ok: true };
       },
 
+      setProductStockExact: async (id, stock) => {
+        const nextStock = Math.max(0, Math.floor(stock));
+        const res = await apiJson("/api/products", "PATCH", {
+          ids: [id],
+          action: "set_stock",
+          stock: nextStock,
+        });
+        if (!res.ok) {
+          get().showToast(res.error || "Failed to update stock");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({
+          products: s.products.map((p) => (p.id === id ? { ...p, stock: nextStock } : p)),
+        }));
+        void get().refreshBootstrap();
+        get().showToast(`Stock updated to ${nextStock} boxes`);
+        return { ok: true };
+      },
+
       deleteProduct: async (id) => {
         const res = await apiJson(`/api/products/${encodeURIComponent(id)}`, "DELETE");
         if (!res.ok) {
@@ -808,6 +856,40 @@ export const useAppStore = create<AppStoreState>()(
         void get().refreshBootstrap();
         get().showToast(`Saved category "${saved.name}"`);
         return { ok: true, category: saved };
+      },
+
+      reorderCategories: async (orderedSlugs) => {
+        const res = await apiJson("/api/categories", "PATCH", { order: orderedSlugs });
+        if (!res.ok) {
+          get().showToast(res.error || "Failed to reorder categories");
+          return { ok: false, error: res.error };
+        }
+        const rank = new Map(orderedSlugs.map((slug, idx) => [slug, idx]));
+        set((s) => ({
+          categories: [...s.categories]
+            .map((c) => ({ ...c, sortOrder: rank.get(c.slug) ?? c.sortOrder }))
+            .sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999)),
+        }));
+        void get().refreshBootstrap();
+        get().showToast("Category display order saved");
+        return { ok: true };
+      },
+
+      toggleCategoryActive: async (slug, active) => {
+        const res = await apiJson<{ category: Category }>("/api/categories", "PATCH", {
+          slug,
+          active,
+        });
+        if (!res.ok || !res.data?.category) {
+          get().showToast(res.error || "Failed to update category status");
+          return { ok: false, error: res.error };
+        }
+        set((s) => ({
+          categories: s.categories.map((c) => (c.slug === slug ? res.data!.category : c)),
+        }));
+        void get().refreshBootstrap();
+        get().showToast(`Category ${active ? "activated" : "disabled"}`);
+        return { ok: true, category: res.data.category };
       },
 
       deleteCategory: async (slug) => {
@@ -917,6 +999,8 @@ export const useAppStore = create<AppStoreState>()(
             gstRatePercent: Number(sw.gstRatePercent ?? 18),
             tnShippingFee: Number(sw.tnShippingFee ?? 120),
             southIndiaShippingFee: Number(sw.southIndiaShippingFee ?? 180),
+            showPrices: sw.showPrices !== false,
+            sliders: Array.isArray(sw.sliders) ? sw.sliders : [],
           },
         });
         void get().refreshBootstrap();

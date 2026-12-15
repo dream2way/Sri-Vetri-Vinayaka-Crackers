@@ -8,11 +8,49 @@ const CATEGORY_ORDER = new Map<string, number>(
 
 export function sortCategories(list: Category[]): Category[] {
   return [...list].sort((a, b) => {
+    const sa = typeof a.sortOrder === "number" ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+    const sb = typeof b.sortOrder === "number" ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+    if (sa !== sb) return sa - sb;
     const ia = CATEGORY_ORDER.get(a.slug) ?? Number.MAX_SAFE_INTEGER;
     const ib = CATEGORY_ORDER.get(b.slug) ?? Number.MAX_SAFE_INTEGER;
     if (ia !== ib) return ia - ib;
     return a.name.localeCompare(b.name);
   });
+}
+
+export function sortProductsByOrder(list: Product[]): Product[] {
+  return [...list].sort((a, b) => {
+    const sa = typeof a.sortOrder === "number" ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+    const sb = typeof b.sortOrder === "number" ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+    if (sa !== sb) return sa - sb;
+    return 0;
+  });
+}
+
+export function extractYouTubeVideoId(raw: string | undefined): string | null {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  try {
+    const u = new URL(s);
+    const host = u.hostname.replace(/^www\./, "").toLowerCase();
+    let candidate = "";
+    if (host === "youtu.be") {
+      candidate = u.pathname.slice(1).split("/")[0] || "";
+    } else if (
+      host === "youtube.com" ||
+      host === "m.youtube.com" ||
+      host === "youtube-nocookie.com"
+    ) {
+      if (u.pathname === "/watch") {
+        candidate = u.searchParams.get("v") || "";
+      } else if (u.pathname.startsWith("/shorts/") || u.pathname.startsWith("/embed/")) {
+        candidate = u.pathname.split("/")[2] || "";
+      }
+    }
+    return /^[a-zA-Z0-9_-]{11}$/.test(candidate) ? candidate : null;
+  } catch {
+    return null;
+  }
 }
 
 export function slugify(raw: string): string {

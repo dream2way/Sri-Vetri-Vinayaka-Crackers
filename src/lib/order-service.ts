@@ -24,7 +24,7 @@ export const ALLOWED_ORDER_STATUSES: ReadonlySet<OrderRecord["status"]> = new Se
 ]);
 
 export const ALLOWED_PAYMENT_STATUSES: ReadonlySet<OrderRecord["paymentStatus"]> =
-  new Set(["Paid", "COD Pending", "Awaiting Gateway", "Failed", "Refunded"]);
+  new Set(["Paid", "Partial", "COD Pending", "Awaiting Gateway", "Failed", "Refunded"]);
 
 export interface LineInput {
   productId?: string;
@@ -35,7 +35,7 @@ export interface LineInput {
 export async function priceOrderItemsFromDb(
   lineRequests: LineInput[],
   couponCode?: string,
-  options?: { deliveryMode?: string; pincode?: string }
+  options?: { deliveryMode?: string; pincode?: string; allowInternal?: boolean }
 ) {
   const db = getDb();
   let subtotal = 0;
@@ -94,7 +94,10 @@ export async function priceOrderItemsFromDb(
     if (!dbProduct) {
       throw new Error(`Product ${rawSku || rawProductId} not found`);
     }
-    if (dbProduct.status !== "Published") {
+    if (
+      dbProduct.status !== "Published" &&
+      !(options?.allowInternal && dbProduct.status === "Internal")
+    ) {
       throw new Error(`${dbProduct.name} is currently unavailable`);
     }
 
@@ -236,7 +239,7 @@ function hasOrderStockDeducted(existing: DbOrder): boolean {
 
 export async function createCodOrderWithStock(
   order: DbOrder & { items: (DbOrder["items"][number] & { productId?: string })[] },
-  paymentStatus: "COD Pending" | "Paid" = "COD Pending"
+  paymentStatus: "COD Pending" | "Paid" | "Partial" = "COD Pending"
 ): Promise<DbOrder> {
   const db = getDb();
   const orderRef = db.collection(COLLECTIONS.orders).doc(order.id);
@@ -278,6 +281,12 @@ export async function createCodOrderWithStock(
       ...order,
       status: "Confirmed",
       paymentStatus,
+      paidAmount:
+        paymentStatus === "Paid"
+          ? order.total
+          : paymentStatus === "Partial"
+            ? Number(order.paidAmount || 0)
+            : 0,
       stockDeducted: true,
     };
     tx.create(orderRef, persisted);
@@ -402,8 +411,18 @@ export async function updateOrderStatusWithInventory(params: {
   orderId: string;
   status: OrderRecord["status"];
   paymentStatus?: OrderRecord["paymentStatus"];
+  paidAmount?: number;
   trackingNumber?: string;
   cancellationReason?: string;
+  customerDetails?: {
+    customerName?: string;
+    customerPhone?: string;
+    customerEmail?: string;
+    city?: string;
+    address?: string;
+    pincode?: string;
+    deliverySlot?: string;
+  };
   activityBy: string;
 }): Promise<DbOrder | null> {
   const db = getDb();
@@ -422,19 +441,52 @@ export async function updateOrderStatusWithInventory(params: {
       params.status !== "Pending" &&
       params.status !== "Cancelled" &&
       nextPaymentStatus !== "Paid" &&
+      nextPaymentStatus !== "Partial" &&
       nextPaymentStatus !== "COD Pending"
     ) {
       throw new Error(
-        "Cannot confirm or fulfill an unpaid or refunded order. Verify or mark payment as Paid first."
+        "Cannot confirm or fulfill an unpaid or refunded order. Verify or mark payment as Paid / Partial / COD first."
       );
     }
     if (nextPaymentStatus === "Refunded" && params.status !== "Cancelled") {
       throw new Error("Refunded payment status requires order status to be Cancelled.");
     }
-    if (nextPaymentStatus === "Paid" && params.status === "Pending") {
+    if (
+      (nextPaymentStatus === "Paid" || nextPaymentStatus === "Partial") &&
+      params.status === "Pending"
+    ) {
       throw new Error(
-        "Paid orders cannot be reverted to Pending. Cancel the order if you need to restore stock."
+        "Paid or partial-payment orders cannot be reverted to Pending. Cancel the order if you need to restore stock."
       );
+    }
+
+    const totalNum = Number(existing.total || 0);
+    let resolvedPaidAmount =
+      existing.paidAmount !== undefined
+        ? Number(existing.paidAmount)
+        : existing.paymentStatus === "Paid"
+          ? totalNum
+          : 0;
+
+    if (nextPaymentStatus === "Paid") {
+      resolvedPaidAmount = totalNum;
+    } else if (nextPaymentStatus === "Partial") {
+      const candidatePaid =
+        params.paidAmount !== undefined ? Number(params.paidAmount) : resolvedPaidAmount;
+      if (!Number.isFinite(candidatePaid) || candidatePaid <= 0 || candidatePaid >= totalNum) {
+        throw new Error(
+          `Partial payment amount must be between ₹1 and less than total (${totalNum}).`
+        );
+      }
+      resolvedPaidAmount = Math.round(candidatePaid);
+    } else if (
+      params.paymentStatus !== undefined &&
+      (nextPaymentStatus === "COD Pending" ||
+        nextPaymentStatus === "Awaiting Gateway" ||
+        nextPaymentStatus === "Failed" ||
+        nextPaymentStatus === "Refunded")
+    ) {
+      resolvedPaidAmount = 0;
     }
 
     const wasStockDeducted = hasOrderStockDeducted(existing);
@@ -518,6 +570,7 @@ export async function updateOrderStatusWithInventory(params: {
     const patch: Record<string, unknown> = {
       status: params.status,
       stockDeducted: shouldHoldStock,
+      paidAmount: resolvedPaidAmount,
     };
     if (params.paymentStatus !== undefined) {
       patch.paymentStatus = params.paymentStatus;
@@ -527,6 +580,30 @@ export async function updateOrderStatusWithInventory(params: {
     }
     if (params.cancellationReason !== undefined) {
       patch.cancellationReason = params.cancellationReason;
+    }
+    if (params.customerDetails) {
+      const cd = params.customerDetails;
+      if (cd.customerName !== undefined && cd.customerName.trim()) {
+        patch.customerName = cd.customerName.trim();
+      }
+      if (cd.customerPhone !== undefined && cd.customerPhone.trim()) {
+        patch.customerPhone = cd.customerPhone.trim();
+      }
+      if (cd.customerEmail !== undefined) {
+        patch.customerEmail = cd.customerEmail.trim();
+      }
+      if (cd.city !== undefined && cd.city.trim()) {
+        patch.city = cd.city.trim();
+      }
+      if (cd.address !== undefined && cd.address.trim()) {
+        patch.address = cd.address.trim();
+      }
+      if (cd.pincode !== undefined && cd.pincode.trim()) {
+        patch.pincode = cd.pincode.trim();
+      }
+      if (cd.deliverySlot !== undefined) {
+        patch.deliverySlot = cd.deliverySlot.trim() || undefined;
+      }
     }
     tx.update(orderRef, patch);
 
@@ -547,17 +624,11 @@ export async function updateOrderStatusWithInventory(params: {
 
     return {
       ...existing,
+      ...patch,
       status: params.status,
       paymentStatus: nextPaymentStatus,
+      paidAmount: resolvedPaidAmount,
       stockDeducted: shouldHoldStock,
-      cancellationReason:
-        params.cancellationReason !== undefined
-          ? params.cancellationReason
-          : existing.cancellationReason,
-      trackingNumber:
-        params.trackingNumber !== undefined
-          ? params.trackingNumber
-          : existing.trackingNumber,
     } as DbOrder;
   });
 }

@@ -19,11 +19,15 @@ import {
 import { useStore } from "@/context/StoreContext";
 import { ProductArtwork } from "@/components/FestiveArtwork";
 import { ProductCard } from "@/components/ProductCard";
+import { StoreSlidersCarousel } from "@/components/StoreSlidersCarousel";
 import { formatINR, formatWhatsappNumber } from "@/lib/utils";
 
 export default function HomePage() {
   const { products, categories, showroom, trackWhatsappClick } = useStore();
   const featuredProducts = products.filter((p) => p.status === "Published" && p.featured).slice(0, 4);
+  const activeSliders = [...(showroom.sliders ?? [])]
+    .filter((s) => s.active !== false)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
 
   return (
     <div className="space-y-14 sm:space-y-20 pt-6 sm:pt-8">
@@ -122,6 +126,9 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* STORE SLIDERS CAROUSEL (Controlled from Admin Panel) */}
+      {activeSliders.length > 0 && <StoreSlidersCarousel sliders={activeSliders} />}
 
       {/* SPECIAL OFFER BANNER (Controlled from Admin Panel) */}
       {showroom.specialOfferEnabled && showroom.specialOfferTitle && (() => {
@@ -226,29 +233,43 @@ export default function HomePage() {
                 className="group bg-white rounded-2xl border border-[#EEDCC9] hover:border-[#C8430A] p-3 transition-all hover:shadow-md flex flex-col"
               >
                 <div className="aspect-[4/3] rounded-xl overflow-hidden border border-[#F3E5D5]">
-                  <ProductArtwork
-                    categorySlug={cat.slug}
-                    variant={
-                      cat.slug === "flower-pots"
-                        ? "crimson"
-                        : cat.slug === "ground-chakkars"
-                          ? "terracotta"
-                          : cat.slug === "fountains"
-                            ? "emerald"
-                            : cat.slug === "assorted"
-                              ? "indigo"
-                              : "gold"
-                    }
-                    className="group-hover:scale-105 transition-transform duration-300"
-                  />
+                  {cat.imageUrl ? (
+                    <img
+                      src={cat.imageUrl}
+                      alt={cat.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  ) : (
+                    <ProductArtwork
+                      categorySlug={cat.slug}
+                      variant={
+                        cat.slug === "flower-pots"
+                          ? "crimson"
+                          : cat.slug === "ground-chakkars"
+                            ? "terracotta"
+                            : cat.slug === "fountains"
+                              ? "emerald"
+                              : cat.slug === "assorted"
+                                ? "indigo"
+                                : "gold"
+                      }
+                      className="group-hover:scale-105 transition-transform duration-300"
+                    />
+                  )}
                 </div>
                 <div className="mt-3 flex-1 flex flex-col justify-between">
                   <h3 className="font-bold text-sm text-[#1F1D1B] group-hover:text-[#C8430A]">
                     {cat.shortName}
                   </h3>
-                  <p className="text-[11px] text-[#5C554E] mt-1">
-                    From <span className="font-bold text-[#1F1D1B]">{formatINR(minPrice)}</span>
-                  </p>
+                  {showroom.showPrices !== false ? (
+                    <p className="text-[11px] text-[#5C554E] mt-1">
+                      From <span className="font-bold text-[#1F1D1B]">{formatINR(minPrice)}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[11px] font-semibold text-[#C8430A] mt-1">
+                      Request Quote →
+                    </p>
+                  )}
                 </div>
               </Link>
             );

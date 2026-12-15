@@ -84,6 +84,10 @@ export async function PATCH(
       orderId: id,
       status: nextStatus,
       paymentStatus: nextPaymentStatus,
+      paidAmount:
+        body.paidAmount !== undefined && body.paidAmount !== null
+          ? Number(body.paidAmount)
+          : undefined,
       trackingNumber:
         body.trackingNumber !== undefined
           ? body.trackingNumber === null
@@ -95,6 +99,39 @@ export async function PATCH(
           ? body.cancellationReason === null
             ? ""
             : String(body.cancellationReason).trim()
+          : undefined,
+      customerDetails:
+        body.customerDetails && typeof body.customerDetails === "object"
+          ? {
+              customerName:
+                body.customerDetails.customerName !== undefined
+                  ? String(body.customerDetails.customerName)
+                  : undefined,
+              customerPhone:
+                body.customerDetails.customerPhone !== undefined
+                  ? String(body.customerDetails.customerPhone)
+                  : undefined,
+              customerEmail:
+                body.customerDetails.customerEmail !== undefined
+                  ? String(body.customerDetails.customerEmail)
+                  : undefined,
+              city:
+                body.customerDetails.city !== undefined
+                  ? String(body.customerDetails.city)
+                  : undefined,
+              address:
+                body.customerDetails.address !== undefined
+                  ? String(body.customerDetails.address)
+                  : undefined,
+              pincode:
+                body.customerDetails.pincode !== undefined
+                  ? String(body.customerDetails.pincode)
+                  : undefined,
+              deliverySlot:
+                body.customerDetails.deliverySlot !== undefined
+                  ? String(body.customerDetails.deliverySlot)
+                  : undefined,
+            }
           : undefined,
       activityBy: session.name,
     });

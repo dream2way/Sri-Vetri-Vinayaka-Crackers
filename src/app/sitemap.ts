@@ -31,7 +31,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     if (!snap.empty) {
       productSlugs = snap.docs
         .map((d) => d.data() as Partial<DbProduct>)
-        .filter((p) => p.status !== "Draft" && p.slug)
+        .filter((p) => p.status === "Published" && p.slug)
         .map((p) => String(p.slug));
     }
   } catch {

@@ -8,7 +8,13 @@ import {
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { getSessionUser, requireAdmin } from "@/lib/auth";
 import { serializeProduct, type DbProduct } from "@/lib/serializers";
-import { isValidDocId, sanitizeSafeUrl, slugify } from "@/lib/utils";
+import {
+  extractYouTubeVideoId,
+  isValidDocId,
+  sanitizeSafeUrl,
+  slugify,
+  sortProductsByOrder,
+} from "@/lib/utils";
 import type { CategorySlug, Product } from "@/data/store";
 
 export async function GET() {
@@ -18,11 +24,12 @@ export async function GET() {
     const session = await getSessionUser();
     const isAdmin = session?.role === "ADMIN";
     const snap = await db.collection(COLLECTIONS.products).get();
-    const products = snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Partial<DbProduct>) }))
-      .sort((a, b) => Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0))
-      .map((p) => serializeProduct(p))
-      .filter((p) => isAdmin || p.status === "Published");
+    const products = sortProductsByOrder(
+      snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Partial<DbProduct>) }))
+        .sort((a, b) => Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0))
+        .map((p) => serializeProduct(p))
+    ).filter((p) => isAdmin || p.status === "Published");
     return NextResponse.json({ products });
   } catch (err) {
     console.error("List products error:", err);
@@ -192,6 +199,22 @@ export async function POST(request: Request) {
       ALLOWED_ART_VARIANTS.has(String(p.artVariant)) ? String(p.artVariant) : "gold"
     ) as Product["artVariant"];
 
+    const rawVideo = String(p.videoUrl || "").trim();
+    if (rawVideo && !extractYouTubeVideoId(rawVideo)) {
+      return NextResponse.json(
+        { error: "Video URL must be a valid YouTube link (youtube.com or youtu.be)." },
+        { status: 400 }
+      );
+    }
+
+    const statusValue: Product["status"] =
+      p.status === "Draft" || p.status === "Internal" ? p.status : "Published";
+
+    const sortOrder =
+      p.sortOrder !== undefined && p.sortOrder !== null && Number.isFinite(Number(p.sortOrder))
+        ? Number(p.sortOrder)
+        : existing?.sortOrder;
+
     const saved: DbProduct = {
       id,
       slug,
@@ -200,6 +223,7 @@ export async function POST(request: Request) {
       shortDesc: String(p.shortDesc || p.overviewBody || "").slice(0, 140),
       categorySlug: categorySlug as CategorySlug,
       categoryName: authoritativeCategoryName,
+      subCategory: String(p.subCategory || "").trim().slice(0, 80) || undefined,
       manufacturer: String(p.manufacturer || "Sivakasi Fireworks"),
       mrp,
       price,
@@ -215,14 +239,15 @@ export async function POST(request: Request) {
       overviewTitle: String(p.overviewTitle || name),
       overviewBody: String(p.overviewBody || ""),
       featured: Boolean(p.featured),
-      status: (p.status === "Draft" ? "Draft" : "Published") as
-        | "Published"
-        | "Draft",
+      highlightBadge: String(p.highlightBadge || "").trim().slice(0, 40) || undefined,
+      status: statusValue,
+      sortOrder,
       rating: existing?.rating ?? 4.8,
       reviewCount: existing?.reviewCount ?? 0,
       artVariant,
       imageUrl,
       galleryImages,
+      videoUrl: rawVideo ? sanitizeSafeUrl(rawVideo, "") || undefined : undefined,
       bulkTiers,
       specs,
       reviews: existing?.reviews ?? [],
@@ -275,7 +300,43 @@ export async function PATCH(request: Request) {
         ).slice(0, 100)
       : [];
     const action = String(body.action || "");
-    if (ids.length === 0 || !["publish", "hide", "restock"].includes(action)) {
+    if (
+      action === "reorder" &&
+      Array.isArray(body.order) &&
+      body.order.length > 0
+    ) {
+      const orderIds = Array.from(
+        new Set<string>(
+          body.order.map((id: unknown) => String(id).trim()).filter(isValidDocId)
+        )
+      ).slice(0, 250);
+      const db = getDb();
+      const snaps = await Promise.all(
+        orderIds.map((id) => db.collection(COLLECTIONS.products).doc(id).get())
+      );
+      const batch = db.batch();
+      let updatedCount = 0;
+      snaps.forEach((snap, idx) => {
+        if (snap.exists) {
+          batch.update(snap.ref, { sortOrder: idx });
+          updatedCount += 1;
+        }
+      });
+      if (updatedCount > 0) {
+        await batch.commit();
+        await logAdminActivity({
+          title: `Reordered ${updatedCount} product(s)`,
+          by: session.name,
+          dotColor: "bg-[#C8430A]",
+        });
+      }
+      return NextResponse.json({ ok: true, updatedCount });
+    }
+
+    if (
+      ids.length === 0 ||
+      !["publish", "hide", "internal", "restock", "set_stock"].includes(action)
+    ) {
       return NextResponse.json(
         { error: "Valid product IDs and bulk action are required." },
         { status: 400 }
@@ -286,6 +347,17 @@ export async function PATCH(request: Request) {
     if (action === "restock" && (!Number.isInteger(delta) || delta === 0)) {
       return NextResponse.json(
         { error: "Restock delta must be a non-zero whole number." },
+        { status: 400 }
+      );
+    }
+
+    const exactStock = Number(body.stock);
+    if (
+      action === "set_stock" &&
+      (!Number.isInteger(exactStock) || exactStock < 0)
+    ) {
+      return NextResponse.json(
+        { error: "Stock must be a whole number >= 0." },
         { status: 400 }
       );
     }
@@ -305,6 +377,10 @@ export async function PATCH(request: Request) {
         batch.update(snap.ref, { status: "Published" });
       } else if (action === "hide") {
         batch.update(snap.ref, { status: "Draft" });
+      } else if (action === "internal") {
+        batch.update(snap.ref, { status: "Internal" });
+      } else if (action === "set_stock") {
+        batch.update(snap.ref, { stock: exactStock });
       } else {
         const nextStock = Math.max(0, Number(prod.stock || 0) + delta);
         batch.update(snap.ref, { stock: nextStock });
@@ -322,7 +398,11 @@ export async function PATCH(request: Request) {
         title:
           action === "restock"
             ? `Bulk adjusted stock (${delta > 0 ? `+${delta}` : delta}) on ${updatedCount} product(s)`
-            : `Bulk ${action === "publish" ? "published" : "hid"} ${updatedCount} product(s)`,
+            : action === "set_stock"
+              ? `Updated stock to ${exactStock} box(es) on ${updatedCount} product(s)`
+              : action === "internal"
+                ? `Moved ${updatedCount} product(s) to Internal Stock`
+                : `Bulk ${action === "publish" ? "published" : "hid"} ${updatedCount} product(s)`,
         by: session.name,
         dotColor: "bg-[#C8430A]",
       });

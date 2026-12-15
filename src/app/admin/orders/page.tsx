@@ -4,7 +4,21 @@ import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Download, FileText, Plus, Search, Trash2, Truck, X } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Edit3,
+  FileText,
+  IndianRupee,
+  Plus,
+  Search,
+  ShoppingBag,
+  Trash2,
+  Truck,
+  Upload,
+  X,
+} from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/context/StoreContext";
 import type { OrderRecord } from "@/data/store";
@@ -21,9 +35,12 @@ const TABS: ("All" | OrderRecord["status"] | "Abandoned")[] = [
   "Abandoned",
 ];
 
+type PayFilter = "all" | "paid" | "partial" | "unpaid";
+
 const PAYMENT_STATUSES: OrderRecord["paymentStatus"][] = [
   "COD Pending",
   "Paid",
+  "Partial",
   "Awaiting Gateway",
   "Failed",
   "Refunded",
@@ -33,8 +50,15 @@ function isAbandonedUnpaid(o: OrderRecord): boolean {
   return (
     o.status === "Pending" &&
     o.paymentStatus !== "Paid" &&
+    o.paymentStatus !== "Partial" &&
     o.paymentStatus !== "COD Pending"
   );
+}
+
+function getEffectivePaid(o: OrderRecord): number {
+  if (o.paymentStatus === "Paid") return o.total;
+  if (o.paymentStatus === "Partial") return Math.max(0, Number(o.paidAmount || 0));
+  return 0;
 }
 
 function statusBadgeClass(status: OrderRecord["status"]): string {
@@ -56,6 +80,8 @@ function paymentBadgeClass(ps: OrderRecord["paymentStatus"]): string {
   switch (ps) {
     case "Paid":
       return "bg-[#DCFCE7] text-[#15803D]";
+    case "Partial":
+      return "bg-[#FEF3C7] text-[#B45309]";
     case "COD Pending":
       return "bg-[#FEF3C7] text-[#92400E]";
     case "Refunded":
@@ -70,12 +96,96 @@ function csvEscape(v: unknown): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
+function parseMigratedText(raw: string): Record<string, unknown>[] {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith("[")) {
+    const parsed = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed : [];
+  }
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return [];
+
+  const splitCsvLine = (line: string) => {
+    const cells: string[] = [];
+    let cur = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === "," && !inQuotes) {
+        cells.push(cur.trim());
+        cur = "";
+      } else {
+        cur += ch;
+      }
+    }
+    cells.push(cur.trim());
+    return cells;
+  };
+
+  const firstCells = splitCsvLine(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ""));
+  const hasHeader =
+    firstCells.includes("customername") ||
+    firstCells.includes("customer") ||
+    firstCells.includes("name") ||
+    firstCells.includes("phone") ||
+    firstCells.includes("total");
+  const dataLines = hasHeader ? lines.slice(1) : lines;
+
+  return dataLines.map((line) => {
+    const cols = splitCsvLine(line);
+    if (hasHeader) {
+      const getCol = (...names: string[]) => {
+        const idx = firstCells.findIndex((h) => names.includes(h));
+        return idx >= 0 ? cols[idx] || "" : "";
+      };
+      return {
+        id: getCol("orderid", "id"),
+        date: getCol("date", "orderdate"),
+        customerName: getCol("customername", "customer", "name"),
+        customerPhone: getCol("customerphone", "phone", "mobile"),
+        customerEmail: getCol("customeremail", "email"),
+        city: getCol("city") || "Sivakasi",
+        pincode: getCol("pincode", "pin") || "626123",
+        address: getCol("address") || "Migrated Order",
+        total: Number(getCol("total", "amount") || 0),
+        paymentStatus: getCol("paymentstatus", "payment") || "Paid",
+        paidAmount: Number(getCol("paidamount", "paid") || 0),
+        status: getCol("status") || "Delivered",
+        itemsSummary: getCol("items", "itemssummary", "summary") || "Historical Order",
+      };
+    }
+    return {
+      id: cols[0] || "",
+      customerName: cols[1] || "",
+      customerPhone: cols[2] || "",
+      city: cols[3] || "Sivakasi",
+      address: cols[4] || "Migrated Order",
+      total: Number(cols[5] || 0),
+      paymentStatus: cols[6] || "Paid",
+      status: cols[7] || "Delivered",
+    };
+  });
+}
+
 function AdminOrdersContent() {
   const searchParams = useSearchParams();
   const queryOrderId = searchParams.get("id") || "";
   const { orders, products, updateOrderStatus, deleteOrder, refreshBootstrap, showToast } =
     useStore();
+
   const [tab, setTab] = useState<(typeof TABS)[number]>("All");
+  const [payFilter, setPayFilter] = useState<PayFilter>("all");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState(queryOrderId);
   const [saving, setSaving] = useState(false);
@@ -92,10 +202,47 @@ function AdminOrdersContent() {
   const [mPincode, setMPincode] = useState("626123");
   const [mAddress, setMAddress] = useState("");
   const [mPayMethod, setMPayMethod] = useState<OrderRecord["paymentMethod"]>("Cash on Delivery");
-  const [mPayStatus, setMPayStatus] = useState<"Paid" | "COD Pending">("Paid");
+  const [mPayStatus, setMPayStatus] = useState<"Paid" | "Partial" | "COD Pending">("Paid");
+  const [mPaidAmount, setMPaidAmount] = useState("");
   const [mItems, setMItems] = useState<{ productId: string; qty: number }[]>([]);
   const [mSaving, setMSaving] = useState(false);
   const [mError, setMError] = useState<string | null>(null);
+
+  // Edit Order Customer/Address Modal State
+  const [editOpen, setEditOpen] = useState(false);
+  const [eName, setEName] = useState("");
+  const [ePhone, setEPhone] = useState("");
+  const [eEmail, setEEmail] = useState("");
+  const [eCity, setECity] = useState("");
+  const [eAddress, setEAddress] = useState("");
+  const [ePincode, setEPincode] = useState("");
+  const [eSaving, setESaving] = useState(false);
+  const [eError, setEError] = useState<string | null>(null);
+
+  // Migrate Orders Modal State
+  const [migrateOpen, setMigrateOpen] = useState(false);
+  const [migrateText, setMigrateText] = useState("");
+  const [migrating, setMigrating] = useState(false);
+  const [migrateError, setMigrateError] = useState<string | null>(null);
+
+  const financialKpis = useMemo(() => {
+    const paidOrders = orders.filter((o) => o.paymentStatus === "Paid").length;
+    const partialOrders = orders.filter((o) => o.paymentStatus === "Partial").length;
+    const unpaidOrders = orders.filter(
+      (o) => o.paymentStatus !== "Paid" && o.paymentStatus !== "Partial"
+    ).length;
+    const revenuePaid = orders.reduce((sum, o) => {
+      if (o.status === "Cancelled" || o.paymentStatus === "Refunded") return sum;
+      return sum + getEffectivePaid(o);
+    }, 0);
+    return {
+      total: orders.length,
+      paidOrders,
+      partialOrders,
+      unpaidOrders,
+      revenuePaid,
+    };
+  }, [orders]);
 
   const filtered = useMemo(
     () =>
@@ -109,6 +256,16 @@ function AdminOrdersContent() {
               : tab === "Pending"
                 ? o.status === "Pending" && !abandoned
                 : o.status === tab;
+
+        const matchPay =
+          payFilter === "all"
+            ? true
+            : payFilter === "paid"
+              ? o.paymentStatus === "Paid"
+              : payFilter === "partial"
+                ? o.paymentStatus === "Partial"
+                : o.paymentStatus !== "Paid" && o.paymentStatus !== "Partial";
+
         const q = search.trim().toLowerCase();
         const matchSearch =
           !q ||
@@ -116,18 +273,21 @@ function AdminOrdersContent() {
           o.customerName.toLowerCase().includes(q) ||
           o.city.toLowerCase().includes(q) ||
           o.customerPhone.toLowerCase().includes(q) ||
-          o.customerEmail.toLowerCase().includes(q);
-        return matchTab && matchSearch;
+          o.customerEmail.toLowerCase().includes(q) ||
+          o.address.toLowerCase().includes(q);
+        return matchTab && matchPay && matchSearch;
       }),
-    [orders, tab, search]
+    [orders, tab, payFilter, search]
   );
 
   const activeTargetId = selectedId || queryOrderId;
   const selected = filtered.find((o) => o.id === activeTargetId) ?? filtered[0] ?? null;
+
   const [draft, setDraft] = useState<{
     id: string;
     status?: OrderRecord["status"];
     paymentStatus?: OrderRecord["paymentStatus"];
+    paidAmount?: number;
     tracking?: string;
     cancellationReason?: string;
   } | null>(null);
@@ -140,6 +300,12 @@ function AdminOrdersContent() {
     draft && selected && draft.id === selected.id && draft.paymentStatus !== undefined
       ? draft.paymentStatus
       : (selected?.paymentStatus ?? "COD Pending");
+  const nextPaidAmount: number =
+    draft && selected && draft.id === selected.id && draft.paidAmount !== undefined
+      ? draft.paidAmount
+      : selected
+        ? getEffectivePaid(selected)
+        : 0;
   const tracking =
     draft && selected && draft.id === selected.id && draft.tracking !== undefined
       ? draft.tracking
@@ -164,7 +330,10 @@ function AdminOrdersContent() {
       nextStatus,
       tracking,
       nextPaymentStatus,
-      nextStatus === "Cancelled" ? cancellationReason : undefined
+      nextStatus === "Cancelled" ? cancellationReason : undefined,
+      {
+        paidAmount: nextPaymentStatus === "Partial" ? nextPaidAmount : undefined,
+      }
     );
     setSaving(false);
     if (res.ok) {
@@ -182,23 +351,68 @@ function AdminOrdersContent() {
           selected.paymentStatus !== "Refunded"))
   );
 
-  const handleDeleteOrder = async () => {
-    if (!selected || !canDeleteSelected) return;
+  const handleDeleteOrder = async (target?: OrderRecord) => {
+    const ord = target ?? selected;
+    if (!ord) return;
     if (
       typeof window !== "undefined" &&
-      !window.confirm(`Permanently delete unpaid order ${selected.id}?`)
+      !window.confirm(`Permanently delete unpaid order ${ord.id}?`)
     ) {
       return;
     }
     setErrorMsg(null);
     setDeleting(true);
-    const res = await deleteOrder(selected.id);
+    const res = await deleteOrder(ord.id);
     setDeleting(false);
     if (!res.ok) {
       setErrorMsg(res.error || "Failed to delete order");
     } else {
       setDraft(null);
     }
+  };
+
+  const openEditDetails = (ord: OrderRecord) => {
+    setSelectedId(ord.id);
+    setEName(ord.customerName);
+    setEPhone(ord.customerPhone);
+    setEEmail(ord.customerEmail || "");
+    setECity(ord.city);
+    setEAddress(ord.address);
+    setEPincode(ord.pincode);
+    setEError(null);
+    setEditOpen(true);
+  };
+
+  const handleSaveEditedDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected) return;
+    setEError(null);
+    setESaving(true);
+    const res = await updateOrderStatus(
+      selected.id,
+      selected.status,
+      selected.trackingNumber,
+      selected.paymentStatus,
+      selected.cancellationReason,
+      {
+        paidAmount:
+          selected.paymentStatus === "Partial" ? selected.paidAmount : undefined,
+        customerDetails: {
+          customerName: eName,
+          customerPhone: ePhone,
+          customerEmail: eEmail,
+          city: eCity,
+          address: eAddress,
+          pincode: ePincode,
+        },
+      }
+    );
+    setESaving(false);
+    if (!res.ok) {
+      setEError(res.error || "Could not update order details");
+      return;
+    }
+    setEditOpen(false);
   };
 
   const handleCreateManualOrder = async (e: React.FormEvent) => {
@@ -224,6 +438,7 @@ function AdminOrdersContent() {
           address: mAddress.trim(),
           paymentMethod: mPayMethod,
           paymentStatus: mPayStatus,
+          ...(mPayStatus === "Partial" ? { paidAmount: Number(mPaidAmount || 0) } : {}),
           items: validItems,
         }),
       });
@@ -239,12 +454,54 @@ function AdminOrdersContent() {
       setMPhone("");
       setMEmail("");
       setMAddress("");
+      setMPaidAmount("");
       setMItems([]);
       showToast(`Created order ${data.order.id}`);
     } catch {
       setMError("Network error while creating order.");
     } finally {
       setMSaving(false);
+    }
+  };
+
+  const handleMigrateOrders = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMigrateError(null);
+    let parsed: Record<string, unknown>[] = [];
+    try {
+      parsed = parseMigratedText(migrateText);
+    } catch {
+      setMigrateError("Invalid CSV/JSON format. Check syntax and try again.");
+      return;
+    }
+    if (parsed.length === 0) {
+      setMigrateError("Paste valid CSV or JSON rows (max 100 per import).");
+      return;
+    }
+    setMigrating(true);
+    try {
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ migrate: true, orders: parsed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMigrateError(data.error || "Migration failed.");
+        return;
+      }
+      await refreshBootstrap();
+      setMigrateText("");
+      setMigrateOpen(false);
+      showToast(
+        `Migrated ${data.importedCount ?? 0} order(s)${
+          data.skippedCount ? ` (${data.skippedCount} skipped)` : ""
+        }`
+      );
+    } catch {
+      setMigrateError("Network error while migrating orders.");
+    } finally {
+      setMigrating(false);
     }
   };
 
@@ -260,6 +517,7 @@ function AdminOrdersContent() {
       "Status",
       "Payment Method",
       "Payment Status",
+      "Paid Amount",
       "Subtotal",
       "Discount",
       "GST",
@@ -280,6 +538,7 @@ function AdminOrdersContent() {
         o.status,
         o.paymentMethod,
         o.paymentStatus,
+        getEffectivePaid(o),
         o.subtotal,
         o.discount,
         o.gst,
@@ -301,7 +560,9 @@ function AdminOrdersContent() {
     URL.revokeObjectURL(url);
   };
 
-  const availableProducts = products.filter((p) => p.status === "Published" && p.stock > 0);
+  const availableProducts = products.filter(
+    (p) => (p.status === "Published" || p.status === "Internal") && p.stock > 0
+  );
 
   return (
     <AdminShell>
@@ -309,32 +570,13 @@ function AdminOrdersContent() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F1D1B]">
-              Order Management &amp; Fulfillment ({orders.length})
+              Order Management ({orders.length})
             </h1>
             <p className="text-xs sm:text-sm text-[#5C554E] mt-1">
-              Update fulfillment &amp; payment status, create showroom/phone orders, assign tracking,
-              and preview GST invoices.
+              View orders, record walk-in &amp; partial payments, migrate historical orders, and manage GST invoices.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <div className="relative flex-1 sm:w-64">
-              <Search className="w-4 h-4 text-[#8C8278] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                aria-label="Search orders by ID, customer, phone, or city"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search ID, name, city, phone..."
-                className="w-full rounded-xl border border-[#EEDCC9] bg-white pl-9 pr-3 py-2 text-xs"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              disabled={filtered.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#EEDCC9] bg-white hover:border-[#C8430A] disabled:opacity-50 px-3 py-2 text-xs font-bold text-[#1F1D1B] cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 text-[#C8430A]" /> CSV
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -344,38 +586,131 @@ function AdminOrdersContent() {
                 }
                 setManualOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8430A] hover:bg-[#A83607] text-white px-3.5 py-2 text-xs font-bold cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white px-3.5 py-2.5 text-xs font-bold cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" /> New Order
+              <Plus className="w-3.5 h-3.5" /> Create Manual Order
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMigrateError(null);
+                setMigrateOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] hover:bg-[#FDE68A] text-[#92400E] px-3.5 py-2.5 text-xs font-bold cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" /> Migrate Orders
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={filtered.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#EEDCC9] bg-white hover:border-[#C8430A] disabled:opacity-50 px-3.5 py-2.5 text-xs font-bold text-[#1F1D1B] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[#C8430A]" /> Export CSV
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {TABS.map((t) => {
-            const count =
-              t === "All"
-                ? orders.length
-                : t === "Abandoned"
-                  ? orders.filter(isAbandonedUnpaid).length
-                  : t === "Pending"
-                    ? orders.filter((o) => o.status === "Pending" && !isAbandonedUnpaid(o)).length
-                    : orders.filter((o) => o.status === t).length;
-            return (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTab(t)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold cursor-pointer ${
-                  tab === t
-                    ? "bg-[#C8430A] text-white"
-                    : "bg-white border border-[#EEDCC9] text-[#5C554E]"
-                }`}
-              >
-                {t} ({count})
-              </button>
-            );
-          })}
+        {/* 4 Financial KPI Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white rounded-2xl border border-[#EEDCC9] p-5 space-y-1">
+            <div className="flex items-center justify-between text-xs text-[#5C554E] font-medium">
+              <span>Total Orders</span>
+              <ShoppingBag className="w-4 h-4 text-[#2563EB]" />
+            </div>
+            <p className="text-2xl font-extrabold text-[#1F1D1B]">{financialKpis.total}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-[#EEDCC9] p-5 space-y-1">
+            <div className="flex items-center justify-between text-xs text-[#5C554E] font-medium">
+              <span>Paid Orders</span>
+              <CheckCircle2 className="w-4 h-4 text-[#15803D]" />
+            </div>
+            <p className="text-2xl font-extrabold text-[#1F1D1B]">{financialKpis.paidOrders}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-[#EEDCC9] p-5 space-y-1">
+            <div className="flex items-center justify-between text-xs text-[#5C554E] font-medium">
+              <span>Partial Payments</span>
+              <AlertCircle className="w-4 h-4 text-[#D97706]" />
+            </div>
+            <p className="text-2xl font-extrabold text-[#1F1D1B]">{financialKpis.partialOrders}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-[#EEDCC9] p-5 space-y-1">
+            <div className="flex items-center justify-between text-xs text-[#5C554E] font-medium">
+              <span>Total Revenue (Paid)</span>
+              <IndianRupee className="w-4 h-4 text-[#15803D]" />
+            </div>
+            <p className="text-2xl font-extrabold text-[#1F1D1B]">
+              {formatINR(financialKpis.revenuePaid)}
+            </p>
+          </div>
+        </div>
+
+        {/* Search & Payment Filter Pills */}
+        <div className="bg-white rounded-2xl border border-[#EEDCC9] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="w-4 h-4 text-[#8C8278] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                aria-label="Search order number, customer name, email, phone or address"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search order number, customer name, phone or address..."
+                className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] pl-9 pr-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "all", label: `All ${financialKpis.total}` },
+                  { id: "paid", label: `Paid ${financialKpis.paidOrders}` },
+                  { id: "partial", label: `Partial ${financialKpis.partialOrders}` },
+                  { id: "unpaid", label: `Unpaid ${financialKpis.unpaidOrders}` },
+                ] as const
+              ).map((pf) => (
+                <button
+                  key={pf.id}
+                  type="button"
+                  onClick={() => setPayFilter(pf.id)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                    payFilter === pf.id
+                      ? "bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]"
+                      : "bg-[#FFF7EE] text-[#5C554E] border border-[#EEDCC9]"
+                  }`}
+                >
+                  {pf.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {TABS.map((t) => {
+              const count =
+                t === "All"
+                  ? orders.length
+                  : t === "Abandoned"
+                    ? orders.filter(isAbandonedUnpaid).length
+                    : t === "Pending"
+                      ? orders.filter((o) => o.status === "Pending" && !isAbandonedUnpaid(o))
+                          .length
+                      : orders.filter((o) => o.status === t).length;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTab(t)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-bold cursor-pointer ${
+                    tab === t
+                      ? "bg-[#C8430A] text-white"
+                      : "bg-[#FFF7EE] border border-[#EEDCC9] text-[#5C554E]"
+                  }`}
+                >
+                  {t} ({count})
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -387,22 +722,46 @@ function AdminOrdersContent() {
             ) : (
               filtered.map((ord) => {
                 const abandoned = isAbandonedUnpaid(ord);
+                const paidVal = getEffectivePaid(ord);
+                const canDeleteRow =
+                  isAbandonedUnpaid(ord) ||
+                  (ord.status === "Cancelled" &&
+                    ord.paymentStatus !== "Paid" &&
+                    ord.paymentStatus !== "Refunded");
                 return (
-                  <button
+                  <div
                     key={ord.id}
-                    type="button"
-                    onClick={() => handleSelect(ord)}
-                    className={`w-full text-left bg-white rounded-2xl border p-4 transition-all cursor-pointer ${
+                    className={`bg-white rounded-2xl border p-4 transition-all ${
                       selected?.id === ord.id
                         ? "border-[#C8430A] ring-1 ring-[#C8430A]"
                         : "border-[#EEDCC9]"
                     } ${abandoned ? "opacity-80" : ""}`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-extrabold text-sm text-[#1F1D1B]">
-                        {ord.id} • {ord.customerName}
-                      </span>
-                      <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleSelect(ord)}
+                        className="text-left flex-1 cursor-pointer"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-extrabold text-sm text-[#1F1D1B]">{ord.id}</span>
+                          <span className="text-xs font-bold text-[#5C554E]">
+                            {ord.customerName} • {ord.customerPhone}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#5C554E] mt-1">
+                          {ord.date} • {ord.city} • {ord.items.length} items •{" "}
+                          <strong className="text-[#1F1D1B]">{formatINR(ord.total)}</strong>
+                          {ord.paymentStatus === "Partial" && (
+                            <span className="text-[#B45309] font-semibold">
+                              {" "}
+                              (Paid {formatINR(paidVal)} / Bal {formatINR(Math.max(0, ord.total - paidVal))})
+                            </span>
+                          )}
+                        </p>
+                      </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${paymentBadgeClass(
                             ord.paymentStatus
@@ -417,13 +776,34 @@ function AdminOrdersContent() {
                         >
                           {abandoned ? "Abandoned" : ord.status}
                         </span>
+                        <Link
+                          href={`/orders/${ord.id}/invoice`}
+                          aria-label={`Invoice for ${ord.id}`}
+                          className="h-7 w-7 rounded-lg border border-[#EEDCC9] flex items-center justify-center text-[#5C554E] hover:text-[#C8430A]"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => openEditDetails(ord)}
+                          aria-label={`Edit details for ${ord.id}`}
+                          className="h-7 w-7 rounded-lg border border-[#EEDCC9] flex items-center justify-center text-[#5C554E] hover:text-[#2563EB] cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        {canDeleteRow && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteOrder(ord)}
+                            aria-label={`Delete ${ord.id}`}
+                            className="h-7 w-7 rounded-lg border border-[#FECACA] bg-[#FEE2E2]/50 flex items-center justify-center text-[#991B1B] cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
-                    <p className="text-xs text-[#5C554E] mt-1">
-                      {ord.date} • {ord.city} • {ord.items.length} line items • {ord.paymentMethod} •{" "}
-                      <strong className="text-[#1F1D1B]">{formatINR(ord.total)}</strong>
-                    </p>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -436,12 +816,21 @@ function AdminOrdersContent() {
                   <h2 className="font-extrabold text-base text-[#1F1D1B]">{selected.id}</h2>
                   <p className="text-[11px] text-[#5C554E]">Placed {selected.date}</p>
                 </div>
-                <Link
-                  href={`/orders/${selected.id}/invoice`}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-[#C8430A] hover:underline"
-                >
-                  <FileText className="w-3.5 h-3.5" /> GST Invoice
-                </Link>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => openEditDetails(selected)}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#2563EB] hover:underline cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> Edit Customer
+                  </button>
+                  <Link
+                    href={`/orders/${selected.id}/invoice`}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#C8430A] hover:underline"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> GST Invoice
+                  </Link>
+                </div>
               </div>
 
               {errorMsg && (
@@ -469,6 +858,12 @@ function AdminOrdersContent() {
                   Payment: <strong>{selected.paymentMethod}</strong> ({selected.paymentStatus})
                   {selected.razorpayPaymentId ? ` • Txn: ${selected.razorpayPaymentId}` : ""}
                 </p>
+                {selected.paymentStatus === "Partial" && (
+                  <p className="text-[#B45309] font-bold">
+                    Paid: {formatINR(getEffectivePaid(selected))} • Balance Due:{" "}
+                    {formatINR(Math.max(0, selected.total - getEffectivePaid(selected)))}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5 text-xs">
@@ -529,6 +924,7 @@ function AdminOrdersContent() {
                             st !== "Cancelled" && nextPaymentStatus === "Refunded"
                               ? "Paid"
                               : nextPaymentStatus,
+                          paidAmount: nextPaidAmount,
                           tracking,
                           cancellationReason,
                         });
@@ -549,15 +945,24 @@ function AdminOrdersContent() {
                     <select
                       id="ord-payment-status"
                       value={nextPaymentStatus}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const ps = e.target.value as OrderRecord["paymentStatus"];
                         setDraft({
                           id: selected.id,
                           status: nextStatus,
-                          paymentStatus: e.target.value as OrderRecord["paymentStatus"],
+                          paymentStatus: ps,
+                          paidAmount:
+                            ps === "Partial"
+                              ? nextPaidAmount > 0 && nextPaidAmount < selected.total
+                                ? nextPaidAmount
+                                : Math.max(1, Math.round(selected.total / 2))
+                              : ps === "Paid"
+                                ? selected.total
+                                : 0,
                           tracking,
                           cancellationReason,
-                        })
-                      }
+                        });
+                      }}
                       className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs font-semibold"
                     >
                       {PAYMENT_STATUSES.map((ps) => (
@@ -568,6 +973,37 @@ function AdminOrdersContent() {
                     </select>
                   </div>
                 </div>
+
+                {nextPaymentStatus === "Partial" && (
+                  <div className="rounded-xl bg-[#FEF3C7]/60 border border-[#FDE68A] p-3 space-y-1.5">
+                    <label htmlFor="ord-paid-amt" className="block text-xs font-bold text-[#92400E]">
+                      Amount Received / Partial Paid (₹)
+                    </label>
+                    <div className="flex items-center gap-3">
+                      <input
+                        id="ord-paid-amt"
+                        type="number"
+                        min={1}
+                        max={Math.max(1, selected.total - 1)}
+                        value={nextPaidAmount || ""}
+                        onChange={(e) =>
+                          setDraft({
+                            id: selected.id,
+                            status: nextStatus,
+                            paymentStatus: nextPaymentStatus,
+                            paidAmount: Number(e.target.value || 0),
+                            tracking,
+                            cancellationReason,
+                          })
+                        }
+                        className="w-36 rounded-lg border border-[#EEDCC9] bg-white px-3 py-1.5 text-xs font-bold"
+                      />
+                      <span className="text-[11px] font-bold text-[#B45309]">
+                        Balance Due: {formatINR(Math.max(0, selected.total - (nextPaidAmount || 0)))}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {nextStatus === "Cancelled" && (
                   <div>
@@ -582,6 +1018,7 @@ function AdminOrdersContent() {
                           id: selected.id,
                           status: nextStatus,
                           paymentStatus: nextPaymentStatus,
+                          paidAmount: nextPaidAmount,
                           tracking,
                           cancellationReason: e.target.value,
                         })
@@ -606,6 +1043,7 @@ function AdminOrdersContent() {
                           id: selected.id,
                           status: nextStatus,
                           paymentStatus: nextPaymentStatus,
+                          paidAmount: nextPaidAmount,
                           tracking: e.target.value,
                           cancellationReason,
                         })
@@ -629,7 +1067,7 @@ function AdminOrdersContent() {
                     <button
                       type="button"
                       disabled={saving || deleting}
-                      onClick={handleDeleteOrder}
+                      onClick={() => void handleDeleteOrder()}
                       aria-label={`Delete unpaid order ${selected.id}`}
                       className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#FECACA] bg-[#FEE2E2] hover:bg-[#FECACA] text-[#991B1B] font-bold text-xs px-3.5 py-3 cursor-pointer disabled:opacity-50"
                     >
@@ -651,7 +1089,7 @@ function AdminOrdersContent() {
           <Dialog.Content className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[94vw] max-w-xl max-h-[90vh] overflow-y-auto bg-white rounded-3xl border border-[#EEDCC9] shadow-2xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <Dialog.Title className="font-extrabold text-base text-[#1F1D1B]">
-                Create Showroom / Phone Order
+                Create Showroom / Walk-in Order
               </Dialog.Title>
               <Dialog.Close className="h-8 w-8 rounded-full border border-[#EEDCC9] flex items-center justify-center cursor-pointer">
                 <X className="w-4 h-4" />
@@ -710,7 +1148,7 @@ function AdminOrdersContent() {
 
               {mMode === "delivery" && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-1">
+                  <div>
                     <label htmlFor="mo-city" className="block font-bold mb-1">City</label>
                     <input
                       id="mo-city"
@@ -719,7 +1157,7 @@ function AdminOrdersContent() {
                       className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2"
                     />
                   </div>
-                  <div className="sm:col-span-1">
+                  <div>
                     <label htmlFor="mo-pin" className="block font-bold mb-1">Pincode</label>
                     <input
                       id="mo-pin"
@@ -761,14 +1199,35 @@ function AdminOrdersContent() {
                   <select
                     id="mo-pay-status"
                     value={mPayStatus}
-                    onChange={(e) => setMPayStatus(e.target.value as "Paid" | "COD Pending")}
+                    onChange={(e) =>
+                      setMPayStatus(e.target.value as "Paid" | "Partial" | "COD Pending")
+                    }
                     className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 font-semibold"
                   >
                     <option value="Paid">Paid</option>
+                    <option value="Partial">Partial Payment</option>
                     <option value="COD Pending">COD Pending</option>
                   </select>
                 </div>
               </div>
+
+              {mPayStatus === "Partial" && (
+                <div>
+                  <label htmlFor="mo-partial-amt" className="block font-bold mb-1 text-[#92400E]">
+                    Advance / Partial Amount Received (₹)
+                  </label>
+                  <input
+                    id="mo-partial-amt"
+                    type="number"
+                    required
+                    min={1}
+                    value={mPaidAmount}
+                    onChange={(e) => setMPaidAmount(e.target.value)}
+                    placeholder="e.g., 1000"
+                    className="w-full rounded-xl border border-[#FDE68A] bg-[#FEF3C7]/40 px-3 py-2 font-bold"
+                  />
+                </div>
+              )}
 
               <div className="rounded-2xl bg-[#FFF7EE] border border-[#EEDCC9] p-3 space-y-2">
                 <div className="flex items-center justify-between">
@@ -799,7 +1258,9 @@ function AdminOrdersContent() {
                     >
                       {availableProducts.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.name} ({formatINR(p.price)}, {p.stock} left)
+                          {p.name}
+                          {p.status === "Internal" ? " [Internal]" : ""} ({formatINR(p.price)},{" "}
+                          {p.stock} left)
                         </option>
                       ))}
                     </select>
@@ -835,6 +1296,151 @@ function AdminOrdersContent() {
                 className="w-full rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold py-3 cursor-pointer"
               >
                 {mSaving ? "Creating Order..." : "Create Order & Deduct Stock"}
+              </button>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Edit Order Customer / Shipping Details Dialog */}
+      <Dialog.Root open={editOpen} onOpenChange={setEditOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-black/50 z-50" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[92vw] max-w-md bg-white rounded-3xl border border-[#EEDCC9] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <Dialog.Title className="font-extrabold text-base text-[#1F1D1B]">
+                Edit Customer &amp; Delivery ({selected?.id})
+              </Dialog.Title>
+              <Dialog.Close className="h-8 w-8 rounded-full border border-[#EEDCC9] flex items-center justify-center cursor-pointer">
+                <X className="w-4 h-4" />
+              </Dialog.Close>
+            </div>
+            {eError && (
+              <div className="rounded-xl bg-[#FEE2E2] text-[#991B1B] px-3 py-2 text-xs font-bold">
+                {eError}
+              </div>
+            )}
+            <form onSubmit={handleSaveEditedDetails} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold mb-1">Customer Name</label>
+                <input
+                  required
+                  value={eName}
+                  onChange={(e) => setEName(e.target.value)}
+                  className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">Phone</label>
+                  <input
+                    required
+                    value={ePhone}
+                    onChange={(e) => setEPhone(e.target.value)}
+                    className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={eEmail}
+                    onChange={(e) => setEEmail(e.target.value)}
+                    className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">City</label>
+                  <input
+                    required
+                    value={eCity}
+                    onChange={(e) => setECity(e.target.value)}
+                    className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Pincode</label>
+                  <input
+                    required
+                    value={ePincode}
+                    onChange={(e) => setEPincode(e.target.value)}
+                    className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Address</label>
+                <input
+                  required
+                  value={eAddress}
+                  onChange={(e) => setEAddress(e.target.value)}
+                  className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={eSaving}
+                className="w-full rounded-xl bg-[#C8430A] text-white font-bold py-3 cursor-pointer disabled:opacity-50"
+              >
+                {eSaving ? "Saving..." : "Save Order Details"}
+              </button>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Migrate Orders Dialog */}
+      <Dialog.Root open={migrateOpen} onOpenChange={setMigrateOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-black/50 z-50" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[94vw] max-w-lg bg-white rounded-3xl border border-[#EEDCC9] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <Dialog.Title className="font-extrabold text-base text-[#1F1D1B]">
+                Migrate Historical Orders
+              </Dialog.Title>
+              <Dialog.Close className="h-8 w-8 rounded-full border border-[#EEDCC9] flex items-center justify-center cursor-pointer">
+                <X className="w-4 h-4" />
+              </Dialog.Close>
+            </div>
+            <p className="text-xs text-[#5C554E]">
+              Paste CSV (with header row like <code>Order ID,Customer Name,Phone,City,Address,Total,Payment Status,Status</code>) or JSON array, or upload a <code>.csv</code> file.
+            </p>
+            {migrateError && (
+              <div className="rounded-xl bg-[#FEE2E2] text-[#991B1B] px-3 py-2 text-xs font-bold">
+                {migrateError}
+              </div>
+            )}
+            <form onSubmit={handleMigrateOrders} className="space-y-3 text-xs">
+              <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 font-bold text-[#1F1D1B] cursor-pointer">
+                <Upload className="w-3.5 h-3.5 text-[#C8430A]" /> Choose CSV File
+                <input
+                  type="file"
+                  accept=".csv,text/csv,.json"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      setMigrateText(await f.text());
+                    }
+                    e.target.value = "";
+                  }}
+                  className="sr-only"
+                />
+              </label>
+              <textarea
+                rows={7}
+                value={migrateText}
+                onChange={(e) => setMigrateText(e.target.value)}
+                placeholder={`Order ID,Customer Name,Phone,City,Address,Total,Payment Status,Status\nORD-2026-101,Ramesh Kumar,9876543210,Coimbatore,12 Main St,5046,Paid,Delivered`}
+                className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] p-3 font-mono text-[11px]"
+              />
+              <button
+                type="submit"
+                disabled={migrating}
+                className="w-full rounded-xl bg-[#C8430A] hover:bg-[#A83607] text-white font-bold py-3 cursor-pointer disabled:opacity-50"
+              >
+                {migrating ? "Migrating Orders..." : "Import Orders"}
               </button>
             </form>
           </Dialog.Content>

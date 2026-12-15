@@ -4,7 +4,7 @@ import { COLLECTIONS, getDb, logAdminActivity } from "@/lib/firebase-admin";
 import { ensureDatabaseSeeded } from "@/lib/seed";
 import { requireAdmin } from "@/lib/auth";
 import { formatWhatsappNumber, sanitizeSafeUrl } from "@/lib/utils";
-import { SHOWROOM } from "@/data/store";
+import { SHOWROOM, type StoreSliderBanner } from "@/data/store";
 
 export async function PATCH(request: Request) {
   try {
@@ -70,6 +70,38 @@ export async function PATCH(request: Request) {
     if (body.specialOfferEnabled !== undefined) {
       patch.specialOfferEnabled = Boolean(body.specialOfferEnabled);
     }
+    if (body.showPrices !== undefined) {
+      patch.showPrices = Boolean(body.showPrices);
+    }
+    if (Array.isArray(body.sliders)) {
+      const cleanedSliders: StoreSliderBanner[] = body.sliders
+        .slice(0, 12)
+        .map((raw: unknown, idx: number): StoreSliderBanner | null => {
+          if (!raw || typeof raw !== "object") return null;
+          const item = raw as Partial<StoreSliderBanner>;
+          const id =
+            String(item.id || `slide-${Date.now()}-${idx}`).trim().slice(0, 80);
+          const imageUrl = sanitizeSafeUrl(item.imageUrl, "");
+          const title = String(item.title || "").trim().slice(0, 120);
+          if (!title && !imageUrl) return null;
+          return {
+            id,
+            title: title || "Festive Offer Banner",
+            subtitle: String(item.subtitle || "").trim().slice(0, 240),
+            badge: String(item.badge || "").trim().slice(0, 60),
+            imageUrl,
+            ctaText: String(item.ctaText || "Shop Now").trim().slice(0, 40),
+            ctaLink: sanitizeSafeUrl(item.ctaLink, "/shop") || "/shop",
+            active: item.active !== false,
+            sortOrder:
+              item.sortOrder !== undefined && Number.isFinite(Number(item.sortOrder))
+                ? Number(item.sortOrder)
+                : idx,
+          };
+        })
+        .filter((s: StoreSliderBanner | null): s is StoreSliderBanner => s !== null);
+      patch.sliders = cleanedSliders;
+    }
 
     const numericRules: {
       key:
@@ -119,7 +151,11 @@ export async function PATCH(request: Request) {
       title:
         body.specialOfferEnabled !== undefined && Object.keys(patch).length === 1
           ? `${patch.specialOfferEnabled ? "Enabled" : "Hidden"} Homepage Special Offer banner`
-          : "Updated storefront & showroom settings",
+          : body.showPrices !== undefined && Object.keys(patch).length === 1
+            ? `${patch.showPrices ? "Enabled" : "Hidden"} storefront prices`
+            : body.sliders !== undefined && Object.keys(patch).length === 1
+              ? `Updated Store Sliders (${(patch.sliders as StoreSliderBanner[]).length} banner(s))`
+              : "Updated storefront & showroom settings",
       by: session.name,
       dotColor: "bg-[#D97706]",
     });

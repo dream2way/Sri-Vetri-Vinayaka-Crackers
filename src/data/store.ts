@@ -7,6 +7,18 @@ export type CategorySlug =
   | "gift-boxes"
   | (string & {});
 
+export interface StoreSliderBanner {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  imageUrl: string;
+  ctaText: string;
+  ctaLink: string;
+  active: boolean;
+  sortOrder: number;
+}
+
 export interface Category {
   slug: CategorySlug;
   name: string;
@@ -17,6 +29,9 @@ export interface Category {
   startingPrice: number;
   accentBg: string;
   accentBadge: string;
+  imageUrl?: string;
+  sortOrder?: number;
+  active?: boolean;
 }
 
 export interface BulkTier {
@@ -58,7 +73,7 @@ export interface Product {
   overviewTitle: string;
   overviewBody: string;
   featured: boolean;
-  status: "Published" | "Draft";
+  status: "Published" | "Draft" | "Internal";
   rating: number;
   reviewCount: number;
   bulkTiers: BulkTier[];
@@ -67,6 +82,10 @@ export interface Product {
   artVariant: "gold" | "crimson" | "emerald" | "indigo" | "amber" | "terracotta";
   imageUrl?: string;
   galleryImages?: string[];
+  subCategory?: string;
+  videoUrl?: string;
+  highlightBadge?: string;
+  sortOrder?: number;
 }
 
 export interface CartItem {
@@ -85,7 +104,8 @@ export interface OrderRecord {
   address: string;
   pincode: string;
   paymentMethod: "UPI" | "Card" | "Net Banking" | "Cash on Delivery";
-  paymentStatus: "Paid" | "COD Pending" | "Awaiting Gateway" | "Failed" | "Refunded";
+  paymentStatus: "Paid" | "Partial" | "COD Pending" | "Awaiting Gateway" | "Failed" | "Refunded";
+  paidAmount?: number;
   status: "Pending" | "Confirmed" | "Packed" | "Dispatched" | "Delivered" | "Cancelled";
   cancellationReason?: string;
   trackingNumber?: string;
@@ -173,6 +193,8 @@ export const SHOWROOM = {
   gstRatePercent: 18,
   tnShippingFee: 120,
   southIndiaShippingFee: 180,
+  showPrices: true,
+  sliders: [] as StoreSliderBanner[],
 };
 
 export const CATEGORIES: Category[] = [

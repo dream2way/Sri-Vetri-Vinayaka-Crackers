@@ -15,7 +15,11 @@ import {
 } from "@/lib/serializers";
 import type { Category, CouponRecord } from "@/data/store";
 import { SHOWROOM } from "@/data/store";
-import { normalizeIndianPhone, sortCategories } from "@/lib/utils";
+import {
+  normalizeIndianPhone,
+  sortCategories,
+  sortProductsByOrder,
+} from "@/lib/utils";
 
 function formatRelativeTime(createdAtMs: unknown, fallback: string): string {
   const ts = Number(createdAtMs || 0);
@@ -50,17 +54,18 @@ export async function GET() {
     const showroom = showroomSnap.exists
       ? { ...SHOWROOM, ...showroomSnap.data() }
       : { ...SHOWROOM };
+    const isAdmin = session?.role === "ADMIN";
     const categories = sortCategories(
       categoriesSnap.docs.map((d) =>
         serializeCategory({ slug: d.id, ...(d.data() as Partial<Category>) })
       )
-    );
-    const isAdmin = session?.role === "ADMIN";
-    const products = productsSnap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Partial<DbProduct>) }))
-      .sort((a, b) => Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0))
-      .map((p) => serializeProduct(p))
-      .filter((p) => isAdmin || p.status === "Published");
+    ).filter((c) => isAdmin || c.active !== false);
+    const products = sortProductsByOrder(
+      productsSnap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Partial<DbProduct>) }))
+        .sort((a, b) => Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0))
+        .map((p) => serializeProduct(p))
+    ).filter((p) => isAdmin || p.status === "Published");
     const coupons = couponsSnap.docs
       .map((d) =>
         serializeCoupon({ code: d.id, ...(d.data() as Partial<CouponRecord>) })

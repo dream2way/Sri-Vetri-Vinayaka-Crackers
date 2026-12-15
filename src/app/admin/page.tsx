@@ -2,10 +2,16 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import * as Switch from "@radix-ui/react-switch";
 import {
   ResponsiveContainer,
+  AreaChart,
+  Area,
   BarChart,
   Bar,
+  PieChart,
+  Pie,
+  Cell,
   XAxis,
   YAxis,
   Tooltip,
@@ -37,25 +43,70 @@ export default function AdminDashboardPage() {
     customers,
     whatsappClicks,
     adminActivity,
+    showroom,
+    updateShowroom,
   } = useStore();
-  const [range, setRange] = useState("Recent Activity");
+  const [range, setRange] = useState("Last 7 Days");
   const [showAllActivity, setShowAllActivity] = useState(false);
+  const [togglingPrices, setTogglingPrices] = useState(false);
 
   const activeOrders = useMemo(
     () =>
       orders.filter(
         (o) =>
           o.status !== "Cancelled" &&
-          (o.paymentStatus === "COD Pending" || o.paymentStatus === "Paid")
+          (o.paymentStatus === "COD Pending" ||
+            o.paymentStatus === "Paid" ||
+            o.paymentStatus === "Partial")
       ),
     [orders]
   );
+
   const totalRevenue = activeOrders.reduce((s, o) => s + o.total, 0);
+
+  const todaySales = useMemo(() => {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const tomorrowStart = todayStart + 86400_000;
+    const todayStr = now.toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+    return activeOrders.reduce((sum, o) => {
+      const ts = o.createdAtMs;
+      const isToday =
+        ts && Number.isFinite(ts)
+          ? ts >= todayStart && ts < tomorrowStart
+          : o.date === todayStr;
+      return isToday ? sum + o.total : sum;
+    }, 0);
+  }, [activeOrders]);
+
   const pendingOrders = activeOrders.filter(
     (o) => o.status === "Pending" || o.status === "Confirmed" || o.status === "Packed"
   ).length;
   const lowStockCount = products.filter((p) => p.stock <= 12).length;
-  const openEnquiries = enquiries.filter((e) => e.status === "New" || e.status === "Under Review").length;
+  const openEnquiries = enquiries.filter(
+    (e) => e.status === "New" || e.status === "Under Review"
+  ).length;
+
+  const orderStateBreakdown = useMemo(() => {
+    const delivered = orders.filter((o) => o.status === "Delivered").length;
+    const shipped = orders.filter((o) => o.status === "Dispatched").length;
+    const processing = orders.filter(
+      (o) => o.status === "Confirmed" || o.status === "Packed"
+    ).length;
+    const pending = orders.filter((o) => o.status === "Pending").length;
+    const cancelled = orders.filter((o) => o.status === "Cancelled").length;
+    return [
+      { name: "Delivered", value: delivered, color: "#15803D" },
+      { name: "Shipped", value: shipped, color: "#2563EB" },
+      { name: "Processing", value: processing, color: "#D97706" },
+      { name: "Pending", value: pending, color: "#7C3AED" },
+      { name: "Cancelled", value: cancelled, color: "#DC2626" },
+    ];
+  }, [orders]);
 
   const topCategories = useMemo(() => {
     const counts = new Map<string, number>();
@@ -97,17 +148,26 @@ export default function AdminDashboardPage() {
     if (range === "Last 7 Days") {
       const now = new Date();
       const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      const days: { week: string; orders: number; enquiries: number; ts: number }[] = [];
-      const dayMap = new Map<string, { week: string; orders: number; enquiries: number; ts: number }>();
+      const days: {
+        week: string;
+        orders: number;
+        enquiries: number;
+        revenue: number;
+        ts: number;
+      }[] = [];
+      const dayMap = new Map<
+        string,
+        { week: string; orders: number; enquiries: number; revenue: number; ts: number }
+      >();
 
       for (let i = 6; i >= 0; i--) {
         const ts = todayStart - i * 86400_000;
         const label = new Date(ts).toLocaleDateString("en-GB", {
+          weekday: "short",
           day: "2-digit",
-          month: "short",
         });
         const fullKey = toDayKey(ts);
-        const row = { week: label, orders: 0, enquiries: 0, ts };
+        const row = { week: label, orders: 0, enquiries: 0, revenue: 0, ts };
         days.push(row);
         dayMap.set(fullKey, row);
       }
@@ -115,7 +175,10 @@ export default function AdminDashboardPage() {
       for (const o of activeOrders) {
         const ts = parseLocalDayTs(o.date, o.createdAtMs);
         const row = dayMap.get(ts ? toDayKey(ts) : o.date);
-        if (row) row.orders += 1;
+        if (row) {
+          row.orders += 1;
+          row.revenue += o.total;
+        }
       }
       for (const e of enquiries) {
         const ts = parseLocalDayTs(e.date, e.createdAtMs);
@@ -125,16 +188,21 @@ export default function AdminDashboardPage() {
       return days;
     }
 
-    const byDate = new Map<string, { week: string; orders: number; enquiries: number; ts: number }>();
+    const byDate = new Map<
+      string,
+      { week: string; orders: number; enquiries: number; revenue: number; ts: number }
+    >();
     for (const o of activeOrders) {
       const key = o.date || "Recent";
       const cur = byDate.get(key) ?? {
         week: key,
         orders: 0,
         enquiries: 0,
+        revenue: 0,
         ts: parseLocalDayTs(key, o.createdAtMs),
       };
       cur.orders += 1;
+      cur.revenue += o.total;
       byDate.set(key, cur);
     }
     for (const e of enquiries) {
@@ -143,6 +211,7 @@ export default function AdminDashboardPage() {
         week: key,
         orders: 0,
         enquiries: 0,
+        revenue: 0,
         ts: parseLocalDayTs(key, e.createdAtMs),
       };
       cur.enquiries += 1;
@@ -153,18 +222,24 @@ export default function AdminDashboardPage() {
       .slice(-12);
   }, [activeOrders, enquiries, range]);
 
+  const handleTogglePrices = async (checked: boolean) => {
+    setTogglingPrices(true);
+    await updateShowroom({ showPrices: checked });
+    setTogglingPrices(false);
+  };
+
   const kpis = [
+    {
+      label: "Today's Gross Sales",
+      value: formatINR(todaySales),
+      sub: todaySales > 0 ? "Confirmed sales today" : "No sales recorded today",
+      subColor: todaySales > 0 ? "text-[#15803D]" : "text-[#5C554E]",
+      icon: IndianRupee,
+    },
     {
       label: "Total Revenue",
       value: formatINR(totalRevenue),
       sub: `From ${activeOrders.length} active orders`,
-      subColor: "text-[#15803D]",
-      icon: IndianRupee,
-    },
-    {
-      label: "Total Orders",
-      value: String(activeOrders.length),
-      sub: "Direct e-commerce orders",
       subColor: "text-[#15803D]",
       icon: ShoppingCart,
     },
@@ -183,7 +258,7 @@ export default function AdminDashboardPage() {
       icon: AlertTriangle,
     },
     {
-      label: "Total Products",
+      label: "Active Inventory Items",
       value: String(products.length),
       sub: `Across ${categories.length} categories`,
       subColor: "text-[#5C554E]",
@@ -212,20 +287,35 @@ export default function AdminDashboardPage() {
     },
   ];
 
+  const pieSlices = orderStateBreakdown.filter((s) => s.value > 0);
+
   return (
     <AdminShell>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F1D1B]">
-              Store &amp; Enquiry Overview
+              Business &amp; Store Overview
             </h1>
             <p className="text-xs sm:text-sm text-[#5C554E] mt-1">
-              Live revenue, fulfillment queue, inventory health, and bulk enquiry analytics.
+              Live revenue flow, order fulfillment states, inventory health, and bulk enquiry analytics.
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="inline-flex items-center gap-2.5 rounded-xl border border-[#EEDCC9] bg-white px-3.5 py-2 text-xs font-bold text-[#1F1D1B]">
+              <span>Show Prices</span>
+              <Switch.Root
+                checked={showroom.showPrices !== false}
+                disabled={togglingPrices}
+                onCheckedChange={(v) => void handleTogglePrices(v)}
+                aria-label="Toggle public storefront prices"
+                className="w-9 h-5 rounded-full bg-[#EEDCC9] data-[state=checked]:bg-[#15803D] relative transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <Switch.Thumb className="block w-4 h-4 bg-white rounded-full shadow-xs transition-transform translate-x-0.5 data-[state=checked]:translate-x-[18px]" />
+              </Switch.Root>
+            </label>
+
             <select
               aria-label="Select analytics time range"
               value={range}
@@ -236,10 +326,10 @@ export default function AdminDashboardPage() {
               <option>Recent Activity</option>
             </select>
             <Link
-              href="/admin/products"
+              href="/admin/products/new"
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8430A] hover:bg-[#A83607] text-white px-4 py-2.5 text-xs font-bold"
             >
-              <Plus className="w-4 h-4" /> Add Product
+              <Plus className="w-4 h-4" /> New Product
             </Link>
           </div>
         </div>
@@ -260,6 +350,131 @@ export default function AdminDashboardPage() {
           ))}
         </div>
 
+        {/* Revenue Area Chart + Order States Donut Chart */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-[#EEDCC9] p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#C8430A]">
+                  Revenue Flow
+                </p>
+                <h2 className="font-extrabold text-base text-[#1F1D1B]">
+                  Sales Analytics ({range})
+                </h2>
+              </div>
+              <span className="rounded-full bg-[#FFF7EE] border border-[#EEDCC9] px-3 py-1 text-xs font-bold text-[#5C554E]">
+                Gross ₹ Revenue
+              </span>
+            </div>
+
+            <div className="h-64 w-full">
+              {chartData.length === 0 ? (
+                <div className="h-full flex items-center justify-center rounded-2xl bg-[#FFF7EE] border border-[#F3E5D5] text-xs text-[#5C554E]">
+                  No live sales data yet — revenue curve populates automatically as orders arrive.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={chartData}>
+                    <defs>
+                      <linearGradient id="svvRevGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#C8430A" stopOpacity={0.28} />
+                        <stop offset="95%" stopColor="#C8430A" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#F3E5D5" vertical={false} />
+                    <XAxis dataKey="week" tick={{ fontSize: 12, fill: "#5C554E" }} />
+                    <YAxis
+                      tick={{ fontSize: 12, fill: "#5C554E" }}
+                      tickFormatter={(v) => `₹${Number(v).toLocaleString("en-IN")}`}
+                    />
+                    <Tooltip
+                      formatter={(val) => [formatINR(Number(val || 0)), "Gross Revenue"]}
+                      contentStyle={{
+                        backgroundColor: "#FFFFFF",
+                        borderColor: "#EEDCC9",
+                        borderRadius: "12px",
+                        fontSize: "12px",
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="revenue"
+                      stroke="#C8430A"
+                      strokeWidth={2.5}
+                      fillOpacity={1}
+                      fill="url(#svvRevGrad)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 bg-white rounded-2xl border border-[#EEDCC9] p-6 space-y-4">
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D97706]">
+                Fulfillment
+              </p>
+              <h2 className="font-extrabold text-base text-[#1F1D1B]">Order States</h2>
+            </div>
+
+            <div className="relative h-48 w-full flex items-center justify-center">
+              {pieSlices.length === 0 ? (
+                <div className="text-xs text-[#5C554E]">No orders placed yet.</div>
+              ) : (
+                <>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={pieSlices}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius={55}
+                        outerRadius={78}
+                        paddingAngle={2}
+                      >
+                        {pieSlices.map((slice) => (
+                          <Cell key={slice.name} fill={slice.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#FFFFFF",
+                          borderColor: "#EEDCC9",
+                          borderRadius: "12px",
+                          fontSize: "12px",
+                        }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                    <span className="text-2xl font-extrabold text-[#1F1D1B]">{orders.length}</span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#5C554E]">
+                      Total Orders
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs pt-2 border-t border-[#F3E5D5]">
+              {orderStateBreakdown.map((st) => (
+                <div key={st.name} className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-[#5C554E] font-medium">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: st.color }}
+                    />
+                    {st.name}
+                  </span>
+                  <span className="font-extrabold text-[#1F1D1B]">{st.value}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Orders vs Enquiries + Top Selling Categories */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 bg-white rounded-2xl border border-[#EEDCC9] p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -281,10 +496,10 @@ export default function AdminDashboardPage() {
               </div>
             </div>
 
-            <div className="h-64 w-full">
+            <div className="h-56 w-full">
               {chartData.length === 0 ? (
                 <div className="h-full flex items-center justify-center rounded-2xl bg-[#FFF7EE] border border-[#F3E5D5] text-xs text-[#5C554E]">
-                  No live orders or enquiries yet — trend bars will populate automatically as customer activity arrives.
+                  No live orders or enquiries yet — trend bars will populate automatically.
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">

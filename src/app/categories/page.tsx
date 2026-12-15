@@ -7,7 +7,7 @@ import { ProductArtwork } from "@/components/FestiveArtwork";
 import { formatINR } from "@/lib/utils";
 
 export default function CategoriesPage() {
-  const { categories, products } = useStore();
+  const { categories, products, showroom } = useStore();
   const variants = ["gold", "crimson", "terracotta", "emerald", "indigo", "amber"] as const;
 
   return (
@@ -36,18 +36,33 @@ export default function CategoriesPage() {
               className="bg-white rounded-2xl border border-[#EEDCC9] p-5 flex flex-col justify-between hover:shadow-md transition-shadow"
             >
               <div>
-                <div className="aspect-[16/10] rounded-xl overflow-hidden border border-[#F3E5D5] mb-4">
-                  <ProductArtwork
-                    categorySlug={cat.slug}
-                    variant={variants[idx % variants.length]}
-                    badgeText={`${catProducts.length} Items`}
-                  />
+                <div className="aspect-[16/10] rounded-xl overflow-hidden border border-[#F3E5D5] mb-4 relative">
+                  {cat.imageUrl ? (
+                    <>
+                      <img
+                        src={cat.imageUrl}
+                        alt={cat.name}
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute top-3 left-3 rounded-full bg-white/90 border border-[#EEDCC9] px-2.5 py-0.5 text-[11px] font-semibold text-[#1F1D1B]">
+                        {catProducts.length} Items
+                      </span>
+                    </>
+                  ) : (
+                    <ProductArtwork
+                      categorySlug={cat.slug}
+                      variant={variants[idx % variants.length]}
+                      badgeText={`${catProducts.length} Items`}
+                    />
+                  )}
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-lg font-extrabold text-[#1F1D1B]">{cat.name}</h2>
-                  <span className="text-xs font-bold text-[#C8430A]">
-                    From {formatINR(minPrice)}
-                  </span>
+                  {showroom.showPrices !== false && (
+                    <span className="text-xs font-bold text-[#C8430A]">
+                      From {formatINR(minPrice)}
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-[#5C554E] mt-1.5 leading-relaxed">{cat.description}</p>
               </div>

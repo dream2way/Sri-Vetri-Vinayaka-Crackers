@@ -15,17 +15,29 @@ import {
   ExternalLink,
   LogOut,
   Lock,
+  Images,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { BrandLogo } from "@/components/FestiveArtwork";
 import { useStore } from "@/context/StoreContext";
 
 const ADMIN_NAV = [
   { href: "/admin", label: "Dashboard", icon: BarChart3 },
-  { href: "/admin/orders", label: "Orders", icon: ShoppingCart },
-  { href: "/admin/products", label: "Products", icon: Box },
+  { href: "/admin/categories", label: "Category Management", icon: Layers },
+  {
+    href: "/admin/products",
+    label: "Product Management",
+    icon: Box,
+    children: [
+      { href: "/admin/products", label: "Product List" },
+      { href: "/admin/products/new", label: "New Product" },
+    ],
+  },
+  { href: "/admin/orders", label: "Order Management", icon: ShoppingCart },
+  { href: "/admin/sliders", label: "Store Sliders", icon: Images },
   { href: "/admin/enquiries", label: "Enquiries", icon: Inbox },
   { href: "/admin/customers", label: "Customers", icon: Users },
-  { href: "/admin/categories", label: "Categories & Media", icon: Layers },
   { href: "/admin/coupons", label: "Coupons & Offers", icon: Tag },
   { href: "/admin/settings", label: "Site & Roles", icon: Settings },
 ];
@@ -34,6 +46,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { toastMessage, showroom, logoutAdmin, bootstrapped, adminLoggedIn, adminRole } = useStore();
+  const [productsMenuOpen, setProductsMenuOpen] = React.useState(true);
 
   if (!bootstrapped) {
     return (
@@ -119,6 +132,54 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 item.href === "/admin"
                   ? pathname === "/admin"
                   : pathname.startsWith(item.href);
+
+              if (item.children) {
+                return (
+                  <div key={item.href} className="lg:space-y-1 flex lg:block items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setProductsMenuOpen((v) => !v)}
+                      aria-expanded={productsMenuOpen}
+                      className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                        active
+                          ? "bg-[#C8430A] text-white"
+                          : "text-[#5C554E] hover:bg-[#FFF7EE] hover:text-[#1F1D1B]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <item.icon className="w-4 h-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </span>
+                      {productsMenuOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5 shrink-0 hidden lg:block" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0 hidden lg:block" />
+                      )}
+                    </button>
+                    {productsMenuOpen && (
+                      <div className="flex lg:flex-col gap-1 lg:pl-7">
+                        {item.children.map((sub) => {
+                          const subActive = pathname === sub.href;
+                          return (
+                            <Link
+                              key={sub.href}
+                              href={sub.href}
+                              className={`block px-3 py-2 rounded-lg text-xs whitespace-nowrap transition-colors ${
+                                subActive
+                                  ? "bg-[#FEECE2] text-[#C8430A] font-bold"
+                                  : "text-[#5C554E] hover:bg-[#FFF7EE] hover:text-[#1F1D1B] font-medium"
+                              }`}
+                            >
+                              {sub.label}
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
               return (
                 <Link
                   key={item.href}

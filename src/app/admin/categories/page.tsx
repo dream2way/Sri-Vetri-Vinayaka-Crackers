@@ -1,7 +1,21 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { Copy, ImagePlus, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Copy,
+  Edit3,
+  ImagePlus,
+  LayoutGrid,
+  LayoutList,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { AdminShell } from "@/components/AdminShell";
 import { useStore } from "@/context/StoreContext";
 import { ProductArtwork } from "@/components/FestiveArtwork";
@@ -37,11 +51,18 @@ export default function AdminCategoriesPage() {
     products,
     showroom,
     saveCategory,
+    reorderCategories,
+    toggleCategoryActive,
     deleteCategory,
     refreshBootstrap,
     showToast,
   } = useStore();
   const variants = ["gold", "crimson", "terracotta", "emerald", "indigo", "amber"] as const;
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const [search, setSearch] = useState("");
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+  const [reordering, setReordering] = useState(false);
 
   const [editingCat, setEditingCat] = useState<Category | null>(null);
   const [name, setName] = useState("");
@@ -51,7 +72,10 @@ export default function AdminCategoriesPage() {
   const [slugTouched, setSlugTouched] = useState(false);
   const [description, setDescription] = useState("");
   const [startingPrice, setStartingPrice] = useState(199);
+  const [imageUrl, setImageUrl] = useState("");
+  const [catActive, setCatActive] = useState(true);
   const [accentPresetId, setAccentPresetId] = useState<string>("amber");
+  const [uploadingCatImg, setUploadingCatImg] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -60,6 +84,17 @@ export default function AdminCategoriesPage() {
   const [mediaLoading, setMediaLoading] = useState(true);
   const [mediaUploading, setMediaUploading] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
+
+  const filteredCategories = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return categories;
+    return categories.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.slug.toLowerCase().includes(q) ||
+        c.description.toLowerCase().includes(q)
+    );
+  }, [categories, search]);
 
   const loadMedia = useCallback(async () => {
     setMediaLoading(true);
@@ -112,8 +147,13 @@ export default function AdminCategoriesPage() {
     setSlugTouched(true);
     setDescription(cat.description);
     setStartingPrice(cat.startingPrice);
+    setImageUrl(cat.imageUrl || "");
+    setCatActive(cat.active !== false);
     const foundPreset = ACCENT_PRESETS.find((p) => p.bg === cat.accentBg);
     setAccentPresetId(foundPreset?.id ?? "amber");
+    setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 50);
   };
 
   const resetCategoryForm = () => {
@@ -125,7 +165,34 @@ export default function AdminCategoriesPage() {
     setSlugTouched(false);
     setDescription("");
     setStartingPrice(199);
+    setImageUrl("");
+    setCatActive(true);
     setAccentPresetId("amber");
+  };
+
+  const handleCatImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    setUploadingCatImg(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        setErrorMsg(data.error || "Failed to upload category image.");
+      } else {
+        setImageUrl(String(data.url));
+        showToast("Category thumbnail uploaded");
+        await loadMedia();
+      }
+    } catch {
+      setErrorMsg("Network error while uploading category image.");
+    } finally {
+      setUploadingCatImg(false);
+      e.target.value = "";
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -144,6 +211,9 @@ export default function AdminCategoriesPage() {
       accentBadge: preset.badge,
       description: description.trim() || `${name.trim()} fireworks collection.`,
       startingPrice,
+      imageUrl: imageUrl.trim() || undefined,
+      active: catActive,
+      sortOrder: editingCat?.sortOrder ?? categories.length,
     });
     setSaving(false);
     if (!res.ok) {
@@ -151,6 +221,18 @@ export default function AdminCategoriesPage() {
       return;
     }
     resetCategoryForm();
+  };
+
+  const handleMoveCategory = async (slugToMove: string, dir: -1 | 1) => {
+    const idx = categories.findIndex((c) => c.slug === slugToMove);
+    const target = idx + dir;
+    if (idx < 0 || target < 0 || target >= categories.length) return;
+    const nextSlugs = categories.map((c) => c.slug);
+    const [removed] = nextSlugs.splice(idx, 1);
+    nextSlugs.splice(target, 0, removed);
+    setReordering(true);
+    await reorderCategories(nextSlugs);
+    setReordering(false);
   };
 
   const handleDeleteCategory = async (cat: Category) => {
@@ -192,6 +274,10 @@ export default function AdminCategoriesPage() {
 
   const isAssetInUse = (url: string): string | null => {
     if (showroom.specialOfferImageUrl === url) return "Homepage Special Offer";
+    const slide = (showroom.sliders ?? []).find((s) => s.imageUrl === url);
+    if (slide) return `Slider: ${slide.title}`;
+    const cat = categories.find((c) => c.imageUrl === url);
+    if (cat) return `Category: ${cat.name}`;
     const prod = products.find(
       (p) => p.imageUrl === url || (p.galleryImages ?? []).includes(url)
     );
@@ -227,75 +313,281 @@ export default function AdminCategoriesPage() {
   return (
     <AdminShell>
       <div className="space-y-8">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F1D1B]">
-            Categories &amp; Media Library ({categories.length})
-          </h1>
-          <p className="text-xs sm:text-sm text-[#5C554E] mt-1">
-            Add or update storefront categories, inspect live SKU counts, and manage uploaded product &amp; banner images.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1F1D1B]">
+              Category Management
+            </h1>
+            <p className="text-xs sm:text-sm text-[#5C554E] mt-1">
+              Configure product groups, upload thumbnails, reorder storefront display, and control visibility.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="rounded-xl border border-[#EEDCC9] bg-white px-3.5 py-2 text-xs font-bold text-[#1F1D1B]">
+              Total: {categories.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                resetCategoryForm();
+                setTimeout(() => {
+                  formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }, 40);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8430A] hover:bg-[#A83607] text-white px-4 py-2 text-xs font-bold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Add Category
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {categories.map((cat, idx) => {
-            const allInCat = products.filter((p) => p.categorySlug === cat.slug);
-            const liveProducts = allInCat.filter((p) => p.status === "Published");
-            const draftCount = allInCat.length - liveProducts.length;
-            const minPrice =
-              liveProducts.length > 0
-                ? Math.min(...liveProducts.map((p) => p.price))
-                : cat.startingPrice;
-
-            return (
-              <div
-                key={cat.slug}
-                className="bg-white rounded-2xl border border-[#EEDCC9] p-4 space-y-3 flex flex-col justify-between"
+        <div className="bg-white rounded-2xl border border-[#EEDCC9] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="w-4 h-4 text-[#8C8278] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                aria-label="Search categories by name"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search categories by name..."
+                className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] pl-9 pr-3 py-2 text-xs"
+              />
+            </div>
+            <div className="inline-flex rounded-xl border border-[#EEDCC9] p-1 bg-[#FFF7EE]">
+              <button
+                type="button"
+                aria-label="List view"
+                aria-pressed={viewMode === "list"}
+                onClick={() => setViewMode("list")}
+                className={`p-1.5 rounded-lg cursor-pointer ${
+                  viewMode === "list"
+                    ? "bg-white text-[#C8430A] shadow-xs"
+                    : "text-[#5C554E]"
+                }`}
               >
-                <div className="space-y-3">
-                  <div className="aspect-[16/10] rounded-xl overflow-hidden border border-[#F3E5D5]">
-                    <ProductArtwork
-                      categorySlug={cat.slug}
-                      variant={variants[idx % variants.length]}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-extrabold text-sm text-[#1F1D1B]">{cat.name}</h2>
-                    <span className="rounded-full bg-[#FEF3C7] text-[#92400E] px-2.5 py-0.5 text-[11px] font-bold">
-                      {liveProducts.length} Live
-                      {draftCount > 0 ? ` (${draftCount} Hidden)` : ""}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#5C554E]">{cat.description}</p>
-                </div>
+                <LayoutList className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Grid view"
+                aria-pressed={viewMode === "grid"}
+                onClick={() => setViewMode("grid")}
+                className={`p-1.5 rounded-lg cursor-pointer ${
+                  viewMode === "grid"
+                    ? "bg-white text-[#C8430A] shadow-xs"
+                    : "text-[#5C554E]"
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
 
-                <div className="pt-2 border-t border-[#F3E5D5] flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#C8430A]">
-                    From {formatINR(minPrice)}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleEditSelect(cat)}
-                      className="text-xs font-bold text-[#C8430A] hover:underline cursor-pointer"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${cat.name}`}
-                      onClick={() => void handleDeleteCategory(cat)}
-                      className="text-[#8C8278] hover:text-[#991B1B] cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+          {viewMode === "list" ? (
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Categories list"
+              className="overflow-x-auto"
+            >
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#F3E5D5] text-[#5C554E] uppercase text-[11px]">
+                    <th className="py-2.5 pr-2 font-semibold">Order</th>
+                    <th className="py-2.5 pr-3 font-semibold">Image</th>
+                    <th className="py-2.5 pr-3 font-semibold">Category Name</th>
+                    <th className="py-2.5 pr-3 font-semibold">Slug URL</th>
+                    <th className="py-2.5 pr-3 font-semibold">Description</th>
+                    <th className="py-2.5 pr-3 font-semibold">Products</th>
+                    <th className="py-2.5 pr-3 font-semibold">Status</th>
+                    <th className="py-2.5 font-semibold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F3E5D5]">
+                  {filteredCategories.map((cat, idx) => {
+                    const globalIdx = categories.findIndex((c) => c.slug === cat.slug);
+                    const liveCount = products.filter(
+                      (p) => p.categorySlug === cat.slug && p.status === "Published"
+                    ).length;
+                    const isActive = cat.active !== false;
+                    return (
+                      <tr key={cat.slug} className={!isActive ? "opacity-65" : ""}>
+                        <td className="py-3 pr-2 whitespace-nowrap">
+                          <div className="flex flex-col gap-0.5">
+                            <button
+                              type="button"
+                              disabled={globalIdx <= 0 || reordering || Boolean(search.trim())}
+                              onClick={() => void handleMoveCategory(cat.slug, -1)}
+                              aria-label={`Move ${cat.name} up`}
+                              className="h-5 w-5 rounded border border-[#EEDCC9] flex items-center justify-center text-[#5C554E] hover:text-[#C8430A] disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={
+                                globalIdx < 0 ||
+                                globalIdx >= categories.length - 1 ||
+                                reordering ||
+                                Boolean(search.trim())
+                              }
+                              onClick={() => void handleMoveCategory(cat.slug, 1)}
+                              aria-label={`Move ${cat.name} down`}
+                              className="h-5 w-5 rounded border border-[#EEDCC9] flex items-center justify-center text-[#5C554E] hover:text-[#C8430A] disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </td>
+                        <td className="py-3 pr-3">
+                          <div className="h-10 w-10 rounded-xl overflow-hidden border border-[#EEDCC9] bg-[#FFF7EE]">
+                            {cat.imageUrl ? (
+                              <img
+                                src={cat.imageUrl}
+                                alt={cat.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <ProductArtwork
+                                categorySlug={cat.slug}
+                                variant={variants[idx % variants.length]}
+                              />
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 pr-3 font-extrabold text-[#1F1D1B]">{cat.name}</td>
+                        <td className="py-3 pr-3 text-[#5C554E] font-mono text-[11px]">{cat.slug}</td>
+                        <td className="py-3 pr-3 text-[#5C554E] max-w-xs truncate">
+                          {cat.description || "No description"}
+                        </td>
+                        <td className="py-3 pr-3">
+                          <span className="rounded-md bg-[#FFF7EE] border border-[#EEDCC9] px-2 py-0.5 font-bold text-[#1F1D1B]">
+                            {liveCount}
+                          </span>
+                        </td>
+                        <td className="py-3 pr-3">
+                          <button
+                            type="button"
+                            onClick={() => void toggleCategoryActive(cat.slug, !isActive)}
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold cursor-pointer ${
+                              isActive
+                                ? "bg-[#DCFCE7] text-[#15803D]"
+                                : "bg-[#FEE2E2] text-[#991B1B]"
+                            }`}
+                          >
+                            {isActive ? "Active" : "Disabled"}
+                          </button>
+                        </td>
+                        <td className="py-3 text-right whitespace-nowrap space-x-2">
+                          <button
+                            type="button"
+                            onClick={() => handleEditSelect(cat)}
+                            aria-label={`Edit ${cat.name}`}
+                            className="text-[#5C554E] hover:text-[#C8430A] cursor-pointer p-1"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 inline" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${cat.name}`}
+                            onClick={() => void handleDeleteCategory(cat)}
+                            className="text-[#8C8278] hover:text-[#991B1B] cursor-pointer p-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 inline" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {filteredCategories.map((cat, idx) => {
+                const allInCat = products.filter((p) => p.categorySlug === cat.slug);
+                const liveProducts = allInCat.filter((p) => p.status === "Published");
+                const draftCount = allInCat.length - liveProducts.length;
+                const minPrice =
+                  liveProducts.length > 0
+                    ? Math.min(...liveProducts.map((p) => p.price))
+                    : cat.startingPrice;
+                const isActive = cat.active !== false;
+
+                return (
+                  <div
+                    key={cat.slug}
+                    className={`bg-white rounded-2xl border border-[#EEDCC9] p-4 space-y-3 flex flex-col justify-between ${
+                      !isActive ? "opacity-70" : ""
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      <div className="aspect-[16/10] rounded-xl overflow-hidden border border-[#F3E5D5]">
+                        {cat.imageUrl ? (
+                          <img
+                            src={cat.imageUrl}
+                            alt={cat.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <ProductArtwork
+                            categorySlug={cat.slug}
+                            variant={variants[idx % variants.length]}
+                          />
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-extrabold text-sm text-[#1F1D1B]">{cat.name}</h2>
+                        <span className="rounded-full bg-[#FEF3C7] text-[#92400E] px-2.5 py-0.5 text-[11px] font-bold">
+                          {liveProducts.length} Live
+                          {draftCount > 0 ? ` (${draftCount} Hidden)` : ""}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#5C554E]">{cat.description}</p>
+                    </div>
+
+                    <div className="pt-2 border-t border-[#F3E5D5] flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#C8430A]">
+                        From {formatINR(minPrice)}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void toggleCategoryActive(cat.slug, !isActive)}
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+                            isActive
+                              ? "bg-[#DCFCE7] text-[#15803D]"
+                              : "bg-[#FEE2E2] text-[#991B1B]"
+                          }`}
+                        >
+                          {isActive ? "Active" : "Disabled"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEditSelect(cat)}
+                          className="text-xs font-bold text-[#C8430A] hover:underline cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${cat.name}`}
+                          onClick={() => void handleDeleteCategory(cat)}
+                          className="text-[#8C8278] hover:text-[#991B1B] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <form
+          ref={formRef}
           onSubmit={handleSave}
           className="bg-white rounded-2xl border border-[#EEDCC9] p-6 max-w-3xl space-y-4"
         >
@@ -372,6 +664,7 @@ export default function AdminCategoriesPage() {
               />
             </div>
           </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label htmlFor="cat-short-name" className="block text-xs font-bold mb-1">
@@ -415,6 +708,44 @@ export default function AdminCategoriesPage() {
               </select>
             </div>
           </div>
+
+          <div>
+            <label className="block text-xs font-bold mb-1">
+              Category Thumbnail Image (Optional — overrides vector icon)
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              {imageUrl && (
+                <div className="relative h-12 w-12 rounded-xl overflow-hidden border border-[#EEDCC9]">
+                  <img src={imageUrl} alt="Category thumbnail" className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    aria-label="Remove category image"
+                    onClick={() => setImageUrl("")}
+                    className="absolute -top-1 -right-1 h-4 w-4 rounded-full bg-white text-[#991B1B] border border-[#EEDCC9] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+              <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#C8430A] bg-[#FFF7EE] text-[#C8430A] px-3 py-2 text-xs font-bold cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                {uploadingCatImg ? "Uploading..." : "Upload Image"}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={handleCatImageUpload}
+                  className="sr-only"
+                />
+              </label>
+              <input
+                value={imageUrl}
+                onChange={(e) => setImageUrl(e.target.value)}
+                placeholder="/api/uploads/... or https://..."
+                className="flex-1 min-w-[200px] rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+
           <div>
             <label htmlFor="cat-desc" className="block text-xs font-bold mb-1">
               Description
@@ -428,13 +759,26 @@ export default function AdminCategoriesPage() {
               className="w-full rounded-xl border border-[#EEDCC9] bg-[#FFF7EE] px-3 py-2 text-xs"
             />
           </div>
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold text-xs px-5 py-2.5 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" /> {saving ? "Saving..." : "Save Category"}
-          </button>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={catActive}
+                onChange={(e) => setCatActive(e.target.checked)}
+                className="accent-[#15803D]"
+              />
+              <span>Active &amp; Visible on Storefront</span>
+            </label>
+
+            <button
+              type="submit"
+              disabled={saving || uploadingCatImg}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8430A] hover:bg-[#A83607] disabled:opacity-50 text-white font-bold text-xs px-5 py-2.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> {saving ? "Saving..." : "Save Category"}
+            </button>
+          </div>
         </form>
 
         {/* Media Library Section */}
