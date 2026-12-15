@@ -70,7 +70,7 @@ export function CartDrawer() {
                   onClick={() => setCartOpen(false)}
                   className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#C8430A] text-white text-xs font-semibold px-4 py-2.5"
                 >
-                  Shop Crackers <ArrowRight className="w-3.5 h-3.5" />
+                  <ShoppingBag className="w-3.5 h-3.5" /> Shop Crackers <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               </div>
             ) : (

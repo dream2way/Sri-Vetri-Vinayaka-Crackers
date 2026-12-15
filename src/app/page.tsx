@@ -14,6 +14,7 @@ import {
   ArrowRight,
   MessageCircle,
   ClipboardList,
+  ShoppingBag,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { ProductArtwork } from "@/components/FestiveArtwork";
@@ -50,7 +51,7 @@ export default function HomePage() {
                 href="/shop"
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#C8430A] hover:bg-[#A83607] text-white font-bold text-sm px-6 py-3.5 transition-colors shadow-sm"
               >
-                SHOP CRACKERS <ArrowRight className="w-4 h-4" />
+                <ShoppingBag className="w-4 h-4" /> SHOP CRACKERS <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
                 href="/enquiry"
@@ -159,6 +160,7 @@ export default function HomePage() {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-2 rounded-xl bg-white text-[#C8430A] hover:bg-[#FFF7EE] font-extrabold text-sm px-6 py-3 shadow-sm transition-colors"
                     >
+                      <ShoppingBag className="w-4 h-4" />
                       {showroom.specialOfferCtaText || "Shop Offer Now"}{" "}
                       <ArrowRight className="w-4 h-4" />
                     </a>
@@ -167,6 +169,7 @@ export default function HomePage() {
                       href={ctaHref}
                       className="inline-flex items-center gap-2 rounded-xl bg-white text-[#C8430A] hover:bg-[#FFF7EE] font-extrabold text-sm px-6 py-3 shadow-sm transition-colors"
                     >
+                      <ShoppingBag className="w-4 h-4" />
                       {showroom.specialOfferCtaText || "Shop Offer Now"}{" "}
                       <ArrowRight className="w-4 h-4" />
                     </Link>
